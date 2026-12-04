@@ -111,6 +111,7 @@ class StatusTab(QWidget):
     def clear_status(self, from_tray=False):
         if self.status_worker is not None or self.is_closing():
             return
+        self.status_input.clear()
         self.status_result.setText('Clearing status...')
         worker = StatusWorker('')
         worker.result.connect(lambda text, success: self._clear_result(text, success, from_tray))
@@ -118,7 +119,6 @@ class StatusTab(QWidget):
 
     def _clear_result(self, text, success, from_tray):
         if success:
-            self.status_input.clear()
             self.status_result.setText('Status cleared in Paltalk.')
         else:
             self.status_result.setText(text)

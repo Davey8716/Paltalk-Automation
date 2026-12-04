@@ -101,10 +101,11 @@ class PresenceUiTests(unittest.TestCase):
         self.assertFalse(tab.presence_buttons['Invisible'].isChecked())
         self.assertEqual(errors, ['Could not update status'])
 
-    def test_clear_status_sends_empty_message_and_clears_input_on_success(self):
+    def test_clear_status_sends_empty_message_and_clears_input_immediately(self):
         self.tab.status_input.setText('Draft')
         self.tab.clear_status_button.click()
         worker = self.tab.status_worker
+        self.assertEqual(self.tab.status_input.text(), '')
         self.assertEqual(worker.message, '')
         self.assertFalse(worker.presence)
         self.assertFalse(self.tab.status_button.isEnabled())
@@ -114,7 +115,7 @@ class PresenceUiTests(unittest.TestCase):
         self.assertEqual(self.tab.status_input.text(), '')
         self.assertTrue(self.tab.clear_status_button.isEnabled())
 
-    def test_clear_failure_preserves_input_and_reports_tray_error(self):
+    def test_clear_failure_reports_tray_error(self):
         self.tab.status_input.setText('Draft')
         errors = []
         self.tab.tray_error.connect(errors.append)
@@ -122,7 +123,7 @@ class PresenceUiTests(unittest.TestCase):
         worker = self.tab.status_worker
         worker.result.emit('Could not update status', False)
         worker.finished.emit()
-        self.assertEqual(self.tab.status_input.text(), 'Draft')
+        self.assertEqual(self.tab.status_input.text(), '')
         self.assertEqual(errors, ['Could not update status'])
 
     def test_empty_update_is_still_rejected(self):

@@ -1,18 +1,21 @@
 """Status message tab."""
 import json
 import subprocess
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 from paltalk_automation.helper_process import PROJECT_ROOT, helper_command
 from .automation import PRESENCE_STATES
 
 
-def run_status_helper(message, presence, timeout=20):
+def run_status_helper(message, presence, timeout=20, action=None):
     try:
+        request = {'message': message, 'presence': presence}
+        if action is not None:
+            request['action'] = action
         result = subprocess.run(
             helper_command('status_helper_process'), cwd=str(PROJECT_ROOT),
-            input=json.dumps({'message': message, 'presence': presence}, ensure_ascii=True),
+            input=json.dumps(request, ensure_ascii=True),
             text=True, capture_output=True, timeout=timeout,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
@@ -45,6 +48,18 @@ class StatusWorker(QThread):
             self.result.emit(f'Could not update status: {exc}', False)
         else:
             self.result.emit(f'Presence set to {self.message} in Paltalk.' if self.presence else 'Status updated in Paltalk.', True)
+
+
+class SpeakerWorker(QThread):
+    result = Signal(str, bool)
+
+    def run(self):
+        try:
+            run_status_helper('', False, action='toggle_room_speaker')
+        except Exception as exc:
+            self.result.emit(f'Could not toggle room speaker: {exc}', False)
+        else:
+            self.result.emit('Room speaker toggled in Paltalk.', True)
 
 
 class StatusTab(QWidget):
@@ -93,9 +108,12 @@ class StatusTab(QWidget):
         self.status_result = QLabel('')
         self.status_result.setWordWrap(True)
         layout.addWidget(self.status_result)
+        self.speaker_button = QPushButton('Mute / unmute current room')
+        layout.addWidget(self.speaker_button, alignment=Qt.AlignmentFlag.AlignLeft)
         layout.addStretch()
         self.status_button.clicked.connect(self.update_status)
         self.clear_status_button.clicked.connect(self.clear_status)
+        self.speaker_button.clicked.connect(lambda: self.toggle_room_speaker())
         self.status_input.returnPressed.connect(self.update_status)
 
     def update_status(self):
@@ -124,6 +142,19 @@ class StatusTab(QWidget):
             self.status_result.setText(text)
             if from_tray:
                 self.tray_error.emit(text)
+
+    def toggle_room_speaker(self, from_tray=False):
+        if self.status_worker is not None or self.is_closing():
+            return
+        self.status_result.setText('Toggling room speaker...')
+        worker = SpeakerWorker()
+        worker.result.connect(lambda text, success: self._speaker_result(text, success, from_tray))
+        self._start_worker(worker, connect_result=False)
+
+    def _speaker_result(self, text, success, from_tray):
+        self.status_result.setText(text)
+        if not success and from_tray:
+            self.tray_error.emit(text)
 
     def _sync_presence(self):
         self.presence_group.setExclusive(False)
@@ -158,6 +189,7 @@ class StatusTab(QWidget):
         self.status_worker = worker
         self.status_button.setEnabled(False)
         self.clear_status_button.setEnabled(False)
+        self.speaker_button.setEnabled(False)
         self.busy_changed.emit(True)
         if connect_result:
             worker.result.connect(lambda text, success: self.status_result.setText(text))
@@ -168,6 +200,7 @@ class StatusTab(QWidget):
         self.status_worker = None
         self.status_button.setEnabled(not self.is_closing())
         self.clear_status_button.setEnabled(not self.is_closing())
+        self.speaker_button.setEnabled(not self.is_closing())
         self.busy_changed.emit(False)
         pending, self.pending_presence = self.pending_presence, None
         if pending and not self.is_closing():

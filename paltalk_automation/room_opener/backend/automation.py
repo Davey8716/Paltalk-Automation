@@ -402,6 +402,36 @@ def _discovered_room_names(buttons):
     return names
 
 
+def visible_room_view():
+    """Return whether a room is visible, or None if the view cannot be inspected safely."""
+    try:
+        clr = import_module('clr')
+        root = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET' / 'assembly' / 'GAC_MSIL'
+        for assembly in ('UIAutomationClient', 'UIAutomationTypes'):
+            paths = sorted((root / assembly).glob(f'*/{assembly}.dll'))
+            clr.AddReference(str(paths[-1]) if paths else assembly)
+        a = import_module('System.Windows.Automation')
+        pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
+                if (p.info.get('name') or '').lower() == 'paltalk.exe'}
+        windows = a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+        mains = [w for w in windows if w.Current.ProcessId in pids
+                 and w.Current.ClassName == 'qtctrl::WindowContainer'
+                 and w.Current.Name == 'Paltalk' and not w.Current.IsOffscreen]
+        if len(mains) != 1:
+            return None
+        main = mains[0]
+        roots = main.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+            a.AutomationElement.ClassNameProperty, 'ui::MainWidget'))
+        if not any(not item.Current.IsOffscreen for item in roots):
+            return None
+        rooms = main.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+            a.AutomationElement.ClassNameProperty, 'ui::rooms::RoomWidget'))
+        return any(not room.Current.IsOffscreen and room.Current.BoundingRectangle.Width > 0
+                   and room.Current.BoundingRectangle.Height > 0 for room in rooms)
+    except Exception:
+        return None
+
+
 def room_states(names, include_open_names=False):
     """Read the same close controls used to close rooms."""
     user32 = ctypes.WinDLL('user32', use_last_error=True)

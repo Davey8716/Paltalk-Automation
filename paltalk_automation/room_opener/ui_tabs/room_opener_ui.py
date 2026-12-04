@@ -469,11 +469,12 @@ class RoomOpenerUi:
     def automatic_open_finished(self, queued_room_count):
         if not self.auto_open_pending:
             return
-        if queued_room_count > 0 or queued_room_count == RoomWorker.ALREADY_OPEN:
+        if queued_room_count > 0 or queued_room_count in (RoomWorker.ALREADY_OPEN, RoomWorker.VIEW_PRESERVED):
             self.auto_open_pending = False
             self.auto_open_attempts_remaining = 0
             self.auto_open_handled_for_session = True
-            self.log.appendPlainText("Automatic opening completed for this Paltalk session.")
+            if queued_room_count != RoomWorker.VIEW_PRESERVED:
+                self.log.appendPlainText("Automatic opening completed for this Paltalk session.")
             return
         if self.auto_open_attempts_remaining > 0 and self.auto_open_button.isChecked():
             attempt = self.AUTO_OPEN_MAX_ATTEMPTS - self.auto_open_attempts_remaining + 1

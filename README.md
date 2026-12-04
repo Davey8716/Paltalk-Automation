@@ -30,7 +30,7 @@ $python = "$env:LOCALAPPDATA\Programs\Python\Python314\python.exe"
 
 The executable is created in `dist`. Quit any running copy from the notification area before replacing it or pinning the new executable.
 
-The **Paltalk Controls** tab contains the presence and status message controls and enables an opaque overlay over Paltalk's advert area. The overlay's on/off setting is remembered in `app_state.json`, and it continues while the app is in the tray. The overlay follows the original Paltalk Advert Overlay's window-relative layout and blocks clicks in the covered area. It starts off until enabled.
+The **Paltalk Controls** tab contains the presence and status message controls, a speaker toggle for the currently displayed room, and an opaque overlay for Paltalk's advert area. The room speaker toggle is also available in the tray menu; its current mute state is not shown. Keep the Paltalk window visible with the room selected when using it. The overlay's on/off setting is remembered in `app_state.json`, and it continues while the app is in the tray. The overlay follows the original Paltalk Advert Overlay's window-relative layout and blocks clicks in the covered area. It starts off until enabled.
 
 The selected tab is restored on startup and stored in `%LOCALAPPDATA%\PaltalkRoomOpener\app_state.json`.
 
@@ -40,7 +40,7 @@ Closing the window keeps the app running in the Windows notification area, inclu
 
 1. Start Paltalk and display the My Rooms / Rooms view containing the room tiles. Keep the relevant tiles visible and Paltalk available while the app runs. Opening rooms restores and maximizes Paltalk first, including reopening it from the tray when needed.
 2. Enter the exact names exposed by the room tile buttons, in the desired order. For example: `XXX _ L_O_V_E _ _C_O_N_N_E_C_T_I_O_N _ XXX`. Leave unused entries blank.
-3. Choose **Regular (3 rooms)** to open populated entries from Room 1–3, or **VIP (5 rooms)** to open populated entries from Room 1–5. Enable **Open when Paltalk starts** to run the selected room queue shortly after Paltalk starts; otherwise use **Open rooms** manually. Room names, delay, mode and automatic-opening choice are saved automatically.
+3. Choose **Regular (3 rooms)** to open populated entries from Room 1–3, or **VIP (5 rooms)** to open populated entries from Room 1–5. Enable **Open when Paltalk starts** to run the selected room queue shortly after Paltalk starts; otherwise use **Open rooms** manually. Automatic opening is skipped for the session if a room is already displayed or the current view cannot be checked safely. Room names, delay, mode and automatic-opening choice are saved automatically.
 4. The app first queues every visible matching tile, then invokes the queued rooms in order. This lets it continue after Paltalk changes away from the Rooms view when the first room opens. Check the activity log for each invocation. The **Open rooms** button changes to **Stop** while opening; click it to stop subsequent rooms. It cannot interrupt an invocation already in progress.
 
 Reorder rooms by dragging the ⋮⋮ handle beside a name onto another room field, or by dragging selected room text onto another field. The room moves to that position and the new order is saved. Regular mode opens the first three positions; VIP mode includes all five.

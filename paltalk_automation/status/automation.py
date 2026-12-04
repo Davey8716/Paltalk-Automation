@@ -32,6 +32,37 @@ def _find_status_button(a, main):
         a.AutomationElement.NameProperty, 'MyUserFull_Status_StatusButton'))
 
 
+def toggle_room_speaker():
+    """Toggle the speaker in the currently displayed Paltalk room."""
+    clr = import_module('clr')
+    root = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET' / 'assembly' / 'GAC_MSIL'
+    for name in ('UIAutomationClient', 'UIAutomationTypes'):
+        paths = sorted((root / name).glob(f'*/{name}.dll'))
+        clr.AddReference(str(paths[-1]) if paths else name)
+    a = import_module('System.Windows.Automation')
+    pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
+            if (p.info.get('name') or '').lower() == 'paltalk.exe'}
+    if not pids:
+        raise RuntimeError('Paltalk is not running.')
+    windows = a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+    matches = [window for window in windows
+               if window.Current.ProcessId in pids
+               and window.Current.ClassName == 'qtctrl::WindowContainer'
+               and window.Current.Name == 'Paltalk'
+               and not window.Current.IsOffscreen]
+    if len(matches) != 1:
+        raise RuntimeError('Show the Paltalk window with the room open, then try again.')
+    main = matches[0]
+    buttons = main.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+        a.AutomationElement.NameProperty, 'Toggle Speaker'))
+    button = next((item for item in buttons
+                   if 'Room_Top_AudioButton.' in item.Current.AutomationId
+                   and not item.Current.IsOffscreen and item.Current.IsEnabled), None)
+    if button is None:
+        raise RuntimeError('Open a room in Paltalk and make sure its speaker control is visible.')
+    button.GetCurrentPattern(a.InvokePattern.Pattern).Invoke()
+
+
 def set_presence(state):
     """Invoke one of Paltalk's named presence actions."""
     if state not in PRESENCE_STATES:

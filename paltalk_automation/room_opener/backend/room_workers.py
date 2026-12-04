@@ -80,6 +80,7 @@ class RoomWorker(QThread):
     completed = Signal(int)
     STATE_UNAVAILABLE = -2
     ALREADY_OPEN = -3
+    VIEW_PRESERVED = -4
 
     def __init__(self, names, delay, automatic=False, check_existing=False):
         super().__init__()

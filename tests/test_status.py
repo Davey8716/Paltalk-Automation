@@ -61,6 +61,9 @@ class PresenceUiTests(unittest.TestCase):
         self.worker_patch = patch('paltalk_automation.status.tab.StatusWorker', FakeWorker)
         self.worker_patch.start()
         self.addCleanup(self.worker_patch.stop)
+        speaker_patch = patch('paltalk_automation.status.tab.SpeakerWorker', lambda: FakeWorker(''))
+        speaker_patch.start()
+        self.addCleanup(speaker_patch.stop)
         self.tab = StatusTab()
         self.addCleanup(self.tab.close)
 
@@ -131,6 +134,17 @@ class PresenceUiTests(unittest.TestCase):
         self.assertIsNone(self.tab.status_worker)
         self.assertEqual(self.tab.status_result.text(), 'Enter a status message.')
 
+    def test_speaker_failure_from_tray_is_reported(self):
+        errors = []
+        self.tab.tray_error.connect(errors.append)
+        self.tab.toggle_room_speaker(from_tray=True)
+        self.assertFalse(self.tab.speaker_button.isEnabled())
+        worker = self.tab.status_worker
+        worker.result.emit('No room open', False)
+        worker.finished.emit()
+        self.assertEqual(errors, ['No room open'])
+        self.assertTrue(self.tab.speaker_button.isEnabled())
+
     def test_worker_dispatches_all_presence_states(self):
         self.worker_patch.stop()
         from paltalk_automation.status.tab import StatusWorker
@@ -169,6 +183,13 @@ class PresenceUiTests(unittest.TestCase):
             window.setup_tray()
         menu = window.tray_icon.contextMenu()
         actions = {action.text(): action for action in menu.actions()}
+        actions['Mute / unmute current room'].trigger()
+        worker = self.tab.status_worker
+        self.assertIsNotNone(worker)
+        self.assertFalse(actions['Mute / unmute current room'].isEnabled())
+        worker.result.emit('Speaker toggled', True)
+        worker.finished.emit()
+        self.assertTrue(actions['Mute / unmute current room'].isEnabled())
         actions['Clear status'].trigger()
         worker = self.tab.status_worker
         self.assertEqual(worker.message, '')
@@ -222,6 +243,32 @@ class PresenceUiTests(unittest.TestCase):
 
 
 class PreparePaltalkTests(unittest.TestCase):
+    def test_toggle_speaker_selects_visible_room_button(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import toggle_room_speaker
+        a, main, hidden, visible = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        main.Current = SimpleNamespace(ProcessId=42, ClassName='qtctrl::WindowContainer', Name='Paltalk', IsOffscreen=False)
+        a.AutomationElement.RootElement.FindAll.return_value = [main]
+        hidden.Current = SimpleNamespace(AutomationId='Room_Top_AudioButton.hidden', IsOffscreen=True, IsEnabled=True)
+        visible.Current = SimpleNamespace(AutomationId='Room_Top_AudioButton.visible', IsOffscreen=False, IsEnabled=True)
+        main.FindAll.return_value = [hidden, visible]
+        process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
+        with patch('paltalk_automation.status.automation.import_module', side_effect=lambda name: a if name == 'System.Windows.Automation' else MagicMock()), \
+             patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+             patch('paltalk_automation.status.automation.restore_paltalk') as restore:
+            toggle_room_speaker()
+            restore.assert_not_called()
+            visible.GetCurrentPattern.return_value.Invoke.assert_called_once()
+            hidden.GetCurrentPattern.assert_not_called()
+            main.FindAll.return_value = [hidden]
+            with self.assertRaisesRegex(RuntimeError, 'Open a room'):
+                toggle_room_speaker()
+            main.Current.IsOffscreen = True
+            with self.assertRaisesRegex(RuntimeError, 'Show the Paltalk window'):
+                toggle_room_speaker()
+            restore.assert_not_called()
+
     def test_empty_status_reaches_automation_and_multiline_is_rejected(self):
         from unittest.mock import MagicMock
         from paltalk_automation.status.automation import set_status

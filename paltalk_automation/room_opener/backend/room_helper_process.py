@@ -3,12 +3,22 @@
 import json
 import sys
 
-from paltalk_automation.room_opener.backend.automation import close_room, navigate_my_rooms, open_rooms, restore_paltalk, room_states, recently_visited_rooms
+from paltalk_automation.room_opener.backend.automation import close_room, navigate_my_rooms, open_rooms, restore_paltalk, room_states, recently_visited_rooms, visible_room_view
 
 
 def send(kind, value):
     sys.stdout.write(json.dumps({'kind': kind, 'value': value}, ensure_ascii=True) + '\n')
     sys.stdout.flush()
+
+
+def preserve_current_view():
+    view = visible_room_view()
+    if view is False:
+        return False
+    reason = 'a room is currently displayed' if view is True else 'the current room view could not be checked safely'
+    send('message', f'Automatic room opening skipped: {reason}.')
+    send('result', -4)
+    return True
 
 
 def main():
@@ -22,6 +32,11 @@ def main():
             send('stage', stage)
             send('result', recently_visited_rooms(expand=action == 'recent'))
             return
+        if action == 'automatic':
+            stage = 'checking current room view'
+            send('stage', stage)
+            if preserve_current_view():
+                return
         if action in ('single', 'automatic'):
             stage = 'restoring Paltalk'
             send('stage', stage)
@@ -49,6 +64,8 @@ def main():
         if not names:
             send('message', 'All configured rooms are already open.')
             send('result', -3)
+            return
+        if action == 'automatic' and preserve_current_view():
             return
         stage = 'opening My Rooms'
         send('stage', stage)

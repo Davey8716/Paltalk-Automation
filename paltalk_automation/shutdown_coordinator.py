@@ -11,6 +11,7 @@ class ShutdownCoordinator:
     def _workers(self):
         window = self.window
         return (
+            (window.status_tab.status_worker, False),
             (window.mic_timer_tab.mic_timer_worker, True),
             (window.admin_actions_tab.chat_reader_worker, True),
             (window.camera_worker, True),

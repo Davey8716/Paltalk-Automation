@@ -256,6 +256,8 @@ class PreparePaltalkTests(unittest.TestCase):
         process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
         with patch('paltalk_automation.status.automation.import_module', side_effect=lambda name: a if name == 'System.Windows.Automation' else MagicMock()), \
              patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+             patch('paltalk_automation.status.automation._reopen_paltalk') as reopen, \
+             patch('paltalk_automation.status.automation.time.sleep'), \
              patch('paltalk_automation.status.automation.restore_paltalk') as restore:
             toggle_room_speaker()
             restore.assert_not_called()
@@ -265,9 +267,33 @@ class PreparePaltalkTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Open a room'):
                 toggle_room_speaker()
             main.Current.IsOffscreen = True
-            with self.assertRaisesRegex(RuntimeError, 'Show the Paltalk window'):
+            with self.assertRaisesRegex(RuntimeError, 'did not reopen'):
                 toggle_room_speaker()
+            reopen.assert_called_once()
             restore.assert_not_called()
+
+    def test_tray_hidden_speaker_reopens_and_minimizes_before_invoking(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import toggle_room_speaker
+        a, main, button, user32 = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        main.Current = SimpleNamespace(ProcessId=42, ClassName='qtctrl::WindowContainer', Name='Paltalk', IsOffscreen=False)
+        button.Current = SimpleNamespace(AutomationId='Room_Top_AudioButton.x', IsOffscreen=False, IsEnabled=True)
+        a.AutomationElement.RootElement.FindAll.side_effect = [[], [main], [main]]
+        main.FindAll.return_value = [button]
+        user32.PostMessageW.return_value = True
+        user32.IsIconic.return_value = True
+        process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
+        with patch('paltalk_automation.status.automation.import_module', side_effect=lambda name: a if name == 'System.Windows.Automation' else MagicMock()), \
+             patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+             patch('paltalk_automation.status.automation._reopen_paltalk') as reopen, \
+             patch('paltalk_automation.status.automation._paltalk_main_window', return_value=123), \
+             patch('paltalk_automation.status.automation.ctypes.WinDLL', return_value=user32), \
+             patch('paltalk_automation.status.automation.time.sleep'):
+            toggle_room_speaker()
+        reopen.assert_called_once()
+        user32.PostMessageW.assert_called_once_with(123, 0x0112, 0xF020, 0)
+        button.GetCurrentPattern.return_value.Invoke.assert_called_once()
 
     def test_empty_status_reaches_automation_and_multiline_is_rejected(self):
         from unittest.mock import MagicMock

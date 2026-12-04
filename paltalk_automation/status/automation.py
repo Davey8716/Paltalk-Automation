@@ -8,7 +8,7 @@ from pathlib import Path
 
 import psutil
 from paltalk_automation.room_opener.backend.automation import (
-    PaltalkWindowNotFound, _paltalk_main_window, restore_paltalk,
+    PaltalkWindowNotFound, _paltalk_main_window, _reopen_paltalk, restore_paltalk,
 )
 
 PRESENCE_STATES = {
@@ -44,14 +44,39 @@ def toggle_room_speaker():
             if (p.info.get('name') or '').lower() == 'paltalk.exe'}
     if not pids:
         raise RuntimeError('Paltalk is not running.')
-    windows = a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
-    matches = [window for window in windows
-               if window.Current.ProcessId in pids
-               and window.Current.ClassName == 'qtctrl::WindowContainer'
-               and window.Current.Name == 'Paltalk'
-               and not window.Current.IsOffscreen]
+    def matching_windows():
+        windows = a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+        return [window for window in windows
+                if window.Current.ProcessId in pids
+                and window.Current.ClassName == 'qtctrl::WindowContainer'
+                and window.Current.Name == 'Paltalk'
+                and not window.Current.IsOffscreen]
+
+    matches = matching_windows()
+    if not matches:
+        _reopen_paltalk()
+        for _ in range(50):
+            time.sleep(0.1)
+            matches = matching_windows()
+            if len(matches) == 1:
+                break
+        if len(matches) != 1:
+            raise RuntimeError('Paltalk did not reopen. Open it and try again.')
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        hwnd = _paltalk_main_window(user32)
+        if not user32.PostMessageW(hwnd, 0x0112, 0xF020, 0):  # WM_SYSCOMMAND, SC_MINIMIZE
+            raise RuntimeError('Paltalk reopened but could not be minimized.')
+        for _ in range(30):
+            if user32.IsIconic(hwnd):
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError('Paltalk reopened but did not minimize in time.')
+        matches = matching_windows()
     if len(matches) != 1:
-        raise RuntimeError('Show the Paltalk window with the room open, then try again.')
+        raise RuntimeError('Paltalk is unavailable. Open or minimize Paltalk normally, then try again.')
     main = matches[0]
     buttons = main.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
         a.AutomationElement.NameProperty, 'Toggle Speaker'))

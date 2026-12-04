@@ -17,6 +17,7 @@ def helper_command(module, *args):
         'camera_helper_process': 'camera_opener.backend.camera_helper_process',
         'chat_reader_process': 'admin_actions.backend.chat_reader_process',
         'mic_timer': 'mic_timer.backend.mic_timer',
+        'status_helper_process': 'status.status_helper_process',
     }
     return [executable, '-m', f'paltalk_automation.{modules[module]}', *args]
 

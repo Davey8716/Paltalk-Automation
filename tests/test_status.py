@@ -106,12 +106,12 @@ class PresenceUiTests(unittest.TestCase):
         from paltalk_automation.status.tab import StatusWorker
         from paltalk_automation.status.automation import PRESENCE_STATES
         for state in PRESENCE_STATES:
-            with self.subTest(state=state), patch('paltalk_automation.status.tab.set_presence') as setter:
+            with self.subTest(state=state), patch('paltalk_automation.status.tab.run_status_helper') as setter:
                 worker = StatusWorker(state, presence=True)
                 result = []
                 worker.result.connect(lambda text, ok: result.append(ok))
                 worker.run()
-                setter.assert_called_once_with(state)
+                setter.assert_called_once_with(state, True)
                 self.assertEqual(result, [True])
 
     def test_tray_actions_sync_and_switch(self):
@@ -175,9 +175,153 @@ class PresenceUiTests(unittest.TestCase):
         a.AutomationElement.RootElement.FindAll.return_value = [main, popup]
         with patch('paltalk_automation.status.automation.import_module',
                    side_effect=lambda name: a if name == 'System.Windows.Automation' else MagicMock()), \
+             patch('paltalk_automation.status.automation._prepare_paltalk', return_value=(main, MagicMock(), {42})), \
              patch('paltalk_automation.status.automation.psutil.process_iter',
                    return_value=[SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})]):
             for state, suffix in PRESENCE_STATES.items():
                 set_presence(state)
                 self.assertEqual(popup.FindFirst.call_args.args[1], 'MyUserFull_Status_Action' + suffix)
             self.assertEqual(action.GetCurrentPattern.return_value.Invoke.call_count, 4)
+
+
+class PreparePaltalkTests(unittest.TestCase):
+    def test_waits_for_recreated_window_and_delayed_status_button_without_focus(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import _prepare_paltalk
+        user32, a = MagicMock(), MagicMock()
+        user32.IsWindowVisible.return_value = False
+        window = MagicMock()
+        window.Current = SimpleNamespace(ProcessId=42, NativeWindowHandle=456,
+                                         ClassName='qtctrl::WindowContainer', IsOffscreen=False)
+        button = MagicMock()
+        button.Current = SimpleNamespace(IsOffscreen=False, IsEnabled=True)
+        window.FindFirst.side_effect = [None, button]
+        a.AutomationElement.RootElement.FindAll.return_value = [window]
+        process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
+        with patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+             patch('paltalk_automation.status.automation.ctypes.WinDLL', return_value=user32), \
+             patch('paltalk_automation.status.automation._paltalk_main_window', side_effect=[123, 123, 456, 456]), \
+             patch('paltalk_automation.status.automation.restore_paltalk'), \
+             patch('paltalk_automation.status.automation._find_status_button', side_effect=[None, button]) as find_button, \
+             patch('paltalk_automation.status.automation._bring_to_foreground') as focus, \
+             patch('paltalk_automation.status.automation.time.sleep'):
+            found, _, _ = _prepare_paltalk(a)
+        self.assertIs(found, window)
+        self.assertEqual(find_button.call_count, 2)
+        focus.assert_not_called()
+
+    def test_both_status_operations_stop_when_preparation_fails(self):
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import set_presence, set_status
+        for operation, value in ((set_presence, 'Online'), (set_status, 'hello')):
+            with self.subTest(operation=operation.__name__), \
+                 patch('paltalk_automation.status.automation.import_module', return_value=MagicMock()), \
+                 patch('paltalk_automation.status.automation._prepare_paltalk', side_effect=RuntimeError('restore failed')), \
+                 self.assertRaisesRegex(RuntimeError, 'restore failed'):
+                operation(value)
+
+    def test_visible_minimized_and_recreated_windows(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import _prepare_paltalk
+
+        for visible, minimized, expected_handle in ((True, False, 123), (True, True, 456), (False, False, 456)):
+            with self.subTest(visible=visible, minimized=minimized):
+                user32 = MagicMock()
+                user32.IsWindowVisible.return_value = visible
+                user32.IsIconic.return_value = minimized
+                a = MagicMock()
+                window = MagicMock()
+                window.Current = SimpleNamespace(ProcessId=42, NativeWindowHandle=expected_handle,
+                                                 ClassName='qtctrl::WindowContainer', IsOffscreen=False)
+                window.FindFirst.return_value.Current = SimpleNamespace(IsOffscreen=False, IsEnabled=True)
+                a.AutomationElement.RootElement.FindAll.return_value = [window]
+                process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
+                with patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+                     patch('paltalk_automation.status.automation.ctypes.WinDLL', return_value=user32), \
+                     patch('paltalk_automation.status.automation._paltalk_main_window', side_effect=[123, expected_handle, expected_handle]), \
+                     patch('paltalk_automation.status.automation.restore_paltalk') as restore, \
+                     patch('paltalk_automation.status.automation._find_status_button', return_value=window.FindFirst.return_value), \
+                     patch('paltalk_automation.status.automation._bring_to_foreground', return_value=True) as focus:
+                    found, _, pids = _prepare_paltalk(a, require_focus=True)
+                self.assertIs(found, window)
+                self.assertEqual(pids, {42})
+                self.assertEqual(restore.call_count, int(not visible or minimized))
+                self.assertEqual(focus.call_args.args[2], expected_handle)
+
+    def test_missing_window_reopens_and_failed_focus_stops(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import PaltalkWindowNotFound, _prepare_paltalk
+        process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
+        user32 = MagicMock()
+        a = MagicMock()
+        window = MagicMock()
+        window.Current = SimpleNamespace(ProcessId=42, NativeWindowHandle=456,
+                                         ClassName='qtctrl::WindowContainer', IsOffscreen=False)
+        window.FindFirst.return_value.Current = SimpleNamespace(IsOffscreen=False, IsEnabled=True)
+        a.AutomationElement.RootElement.FindAll.return_value = [window]
+        with patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+             patch('paltalk_automation.status.automation.ctypes.WinDLL', return_value=user32), \
+             patch('paltalk_automation.status.automation._paltalk_main_window',
+                   side_effect=[PaltalkWindowNotFound('missing'), 456, 456]), \
+             patch('paltalk_automation.status.automation.restore_paltalk') as restore, \
+             patch('paltalk_automation.status.automation._find_status_button', return_value=window.FindFirst.return_value), \
+             patch('paltalk_automation.status.automation._bring_to_foreground', return_value=False), \
+             self.assertRaisesRegex(RuntimeError, 'foreground'):
+            _prepare_paltalk(a, require_focus=True)
+        restore.assert_called_once()
+
+    def test_stopped_client_is_not_started(self):
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import _prepare_paltalk
+        with patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[]), \
+             patch('paltalk_automation.status.automation.restore_paltalk') as restore, \
+             self.assertRaisesRegex(RuntimeError, 'not running'):
+            _prepare_paltalk(MagicMock())
+        restore.assert_not_called()
+
+    def test_restore_failure_is_reported_without_focus(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import _prepare_paltalk
+        user32 = MagicMock()
+        user32.IsWindowVisible.return_value = False
+        process = SimpleNamespace(info={'pid': 42, 'name': 'Paltalk.exe'})
+        with patch('paltalk_automation.status.automation.psutil.process_iter', return_value=[process]), \
+             patch('paltalk_automation.status.automation.ctypes.WinDLL', return_value=user32), \
+             patch('paltalk_automation.status.automation._paltalk_main_window', return_value=123), \
+             patch('paltalk_automation.status.automation.restore_paltalk', side_effect=RuntimeError('restore failed')), \
+             patch('paltalk_automation.status.automation._bring_to_foreground') as focus, \
+             self.assertRaisesRegex(RuntimeError, 'restore failed'):
+            _prepare_paltalk(MagicMock())
+        focus.assert_not_called()
+
+class StatusHelperTests(unittest.TestCase):
+    def test_timeout_reports_failure(self):
+        import subprocess
+        from paltalk_automation.status.tab import run_status_helper
+        with patch('paltalk_automation.status.tab.subprocess.run', side_effect=subprocess.TimeoutExpired('helper', 1)):
+            with self.assertRaisesRegex(RuntimeError, 'did not respond in time'):
+                run_status_helper('Online', True, timeout=1)
+
+    def test_invalid_response_and_helper_errors_are_reported(self):
+        from types import SimpleNamespace
+        from paltalk_automation.status.tab import run_status_helper
+        for output, expected in (('not json', 'valid response'), ('{"ok":false,"error":"not ready"}', 'not ready')):
+            with self.subTest(output=output), \
+                 patch('paltalk_automation.status.tab.subprocess.run', return_value=SimpleNamespace(stdout=output, returncode=0)), \
+                 self.assertRaisesRegex(RuntimeError, expected):
+                run_status_helper('Online', True)
+
+    def test_status_button_search_is_limited_to_left_panel_children(self):
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import _find_status_button
+        a = MagicMock()
+        nodes = [MagicMock() for _ in range(7)]
+        for parent, child in zip(nodes, nodes[1:]):
+            parent.FindFirst.return_value = child
+        self.assertIs(_find_status_button(a, nodes[0]), nodes[-1])
+        for node in nodes[:-1]:
+            self.assertEqual(node.FindFirst.call_args.args[0], a.TreeScope.Children)

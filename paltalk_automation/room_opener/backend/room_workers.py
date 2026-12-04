@@ -24,10 +24,14 @@ def run_room_helper(action, names, interrupted, message=None, timeout=20, delay=
         try:
             for line in process.stdout:
                 events.put(line)
+        except (OSError, ValueError) as exc:
+            events.put(exc)
         finally:
+            process.stdout.close()
             events.put(None)
 
-    threading.Thread(target=read_output, daemon=True).start()
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
     stage = 'starting helper'
     deadline = time.monotonic() + timeout
     try:
@@ -46,6 +50,8 @@ def run_room_helper(action, names, interrupted, message=None, timeout=20, delay=
             if line is None:
                 suffix = ' The room outcome is unknown; check Paltalk before trying again.' if stage in ('invoking room tile', 'closing room') else ''
                 raise RuntimeError(f'Room helper exited during {stage} without a result.{suffix}')
+            if isinstance(line, Exception):
+                raise RuntimeError(f'Could not read room helper output during {stage}.') from line
             try:
                 event = json.loads(line.decode('utf-8'))
                 kind, value = event['kind'], event['value']
@@ -66,7 +72,7 @@ def run_room_helper(action, names, interrupted, message=None, timeout=20, delay=
         if process.poll() is None:
             process.kill()
         process.wait()
-        process.stdout.close()
+        reader.join(timeout=1)
 
 
 class RoomWorker(QThread):

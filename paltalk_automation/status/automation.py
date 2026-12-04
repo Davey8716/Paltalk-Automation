@@ -7,6 +7,9 @@ from importlib import import_module
 from pathlib import Path
 
 import psutil
+from paltalk_automation.room_opener.backend.automation import (
+    PaltalkWindowNotFound, _paltalk_main_window, restore_paltalk,
+)
 
 PRESENCE_STATES = {
     'Online': 'Online',
@@ -14,6 +17,19 @@ PRESENCE_STATES = {
     'Do Not Disturb': 'Do-Not-Disturb',
     'Invisible': 'Invisible',
 }
+
+
+def _find_status_button(a, main):
+    """Follow the left-panel controls without traversing the room/browser tree."""
+    current = main
+    for class_name in ('ui::MainWidget', 'qtctrl::AnimatedStackedWidget', 'QWidget',
+                       'ui::LeftPanelWidget', 'ui::widgets::MyUserWidget'):
+        current = current.FindFirst(a.TreeScope.Children, a.PropertyCondition(
+            a.AutomationElement.ClassNameProperty, class_name))
+        if current is None:
+            return None
+    return current.FindFirst(a.TreeScope.Children, a.PropertyCondition(
+        a.AutomationElement.NameProperty, 'MyUserFull_Status_StatusButton'))
 
 
 def set_presence(state):
@@ -26,28 +42,19 @@ def set_presence(state):
         paths = sorted((root / name).glob(f'*/{name}.dll'))
         clr.AddReference(str(paths[-1]) if paths else name)
     a = import_module('System.Windows.Automation')
-    pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
-            if (p.info.get('name') or '').lower() == 'paltalk.exe'}
-    if not pids:
-        raise RuntimeError('Paltalk is not running.')
+    main, user32, pids = _prepare_paltalk(a)
     desktop = a.AutomationElement.RootElement
 
     def windows():
         return [w for w in desktop.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
                 if w.Current.ProcessId in pids and not w.Current.IsOffscreen]
 
-    main = next((w for w in windows() if w.Current.ClassName == 'qtctrl::WindowContainer'
-                 and w.Current.Name == 'Paltalk'), None)
-    if main is None:
-        raise RuntimeError('Open and show the Paltalk main window, then try again.')
-
     def popup_window():
         return next((w for w in windows() if w.Current.ClassName == 'ui::widgets::MyStatusWidget'), None)
 
     popup = popup_window()
     if popup is None:
-        button = main.FindFirst(a.TreeScope.Descendants, a.PropertyCondition(
-            a.AutomationElement.NameProperty, 'MyUserFull_Status_StatusButton'))
+        button = _find_status_button(a, main)
         if button is None or button.Current.IsOffscreen or not button.Current.IsEnabled:
             raise RuntimeError('Paltalk status button is not visible or available.')
         button.GetCurrentPattern(a.InvokePattern.Pattern).Invoke()
@@ -87,6 +94,67 @@ def _bring_to_foreground(user32, kernel32, hwnd, belongs_to_paltalk):
             user32.AttachThreadInput(current_thread, foreground_thread, False)
 
 
+def _prepare_paltalk(a, require_focus=False):
+    """Restore the running client and wait for its current status controls."""
+    def process_ids():
+        return {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
+                if (p.info.get('name') or '').lower() == 'paltalk.exe'}
+
+    if not process_ids():
+        raise RuntimeError('Paltalk is not running.')
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.AttachThreadInput.restype = wintypes.BOOL
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+    try:
+        hwnd = _paltalk_main_window(user32)
+    except PaltalkWindowNotFound:
+        restore_paltalk()
+        hwnd = _paltalk_main_window(user32)
+    else:
+        if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+            restore_paltalk()
+            hwnd = _paltalk_main_window(user32)
+
+    pids = process_ids()
+    if not pids:
+        raise RuntimeError('Paltalk closed before its status could be changed.')
+
+    def belongs_to_paltalk(window):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        return pid.value in pids
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            hwnd = _paltalk_main_window(user32)
+        except PaltalkWindowNotFound:
+            time.sleep(0.1)
+            continue
+        windows = a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+        main = next((w for w in windows if w.Current.ProcessId in pids
+                     and w.Current.NativeWindowHandle == hwnd
+                     and w.Current.ClassName == 'qtctrl::WindowContainer'
+                     and not w.Current.IsOffscreen), None)
+        if main is not None:
+            button = _find_status_button(a, main)
+            if button is not None and not button.Current.IsOffscreen and button.Current.IsEnabled:
+                if require_focus and not _bring_to_foreground(user32, kernel32, hwnd, belongs_to_paltalk):
+                    raise RuntimeError('Could not bring Paltalk to the foreground to edit the status message. Select Paltalk and try again.')
+                return main, user32, pids
+        time.sleep(0.1)
+    raise RuntimeError('Paltalk did not expose its status button after being restored.')
+
+
 def set_status(message):
     if not message.strip() or '\n' in message or '\r' in message:
         raise ValueError('Enter a non-empty, single-line status message.')
@@ -96,32 +164,13 @@ def set_status(message):
         paths = sorted((root / name).glob(f'*/{name}.dll'))
         clr.AddReference(str(paths[-1]) if paths else name)
     a = import_module('System.Windows.Automation')
-    pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
-            if (p.info.get('name') or '').lower() == 'paltalk.exe'}
-    if not pids:
-        raise RuntimeError('Paltalk is not running.')
+    main, user32, pids = _prepare_paltalk(a, require_focus=True)
     desktop = a.AutomationElement.RootElement
 
     def windows():
         return [w for w in desktop.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
                 if w.Current.ProcessId in pids]
 
-    def find(window, prop, value):
-        return window.FindFirst(a.TreeScope.Descendants, a.PropertyCondition(prop, value))
-
-    main = next((w for w in windows() if w.Current.ClassName == 'qtctrl::WindowContainer'
-                 and w.Current.Name == 'Paltalk' and not w.Current.IsOffscreen), None)
-    if main is None:
-        raise RuntimeError('Open and show the Paltalk main window, then try again.')
-    user32 = ctypes.WinDLL('user32', use_last_error=True)
-    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-    user32.GetForegroundWindow.restype = wintypes.HWND
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
-    user32.AttachThreadInput.restype = wintypes.BOOL
-    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
     user32.WindowFromPoint.argtypes = [wintypes.POINT]
     user32.WindowFromPoint.restype = wintypes.HWND
     user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
@@ -133,13 +182,10 @@ def set_status(message):
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         return pid.value in pids
 
-    hwnd = main.Current.NativeWindowHandle
-    if not _bring_to_foreground(user32, kernel32, hwnd, belongs_to_paltalk):
-        raise RuntimeError('Could not bring Paltalk to the foreground. Select Paltalk and try again.')
     popup = next((w for w in windows() if w.Current.ClassName == 'ui::widgets::MyStatusWidget'
                   and not w.Current.IsOffscreen), None)
     if popup is None:
-        button = find(main, a.AutomationElement.NameProperty, 'MyUserFull_Status_StatusButton')
+        button = _find_status_button(a, main)
         if button is None or button.Current.IsOffscreen:
             raise RuntimeError('Paltalk status button is not visible.')
         button.GetCurrentPattern(a.InvokePattern.Pattern).Invoke()

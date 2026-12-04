@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -42,6 +43,24 @@ class RoomHelperTests(unittest.TestCase):
         with self.helper_process('finding room tile', sleep=False), \
              self.assertRaisesRegex(RuntimeError, 'exited during finding room tile'):
             run_room_helper('single', ['Alpha'], lambda: False, timeout=2)
+
+    def test_result_and_interruption_do_not_crash_reader_thread(self):
+        original_popen = subprocess.Popen
+        for mode in ('result', 'interrupted'):
+            code = ("import json,time; "
+                    + ("print(json.dumps({'kind':'result','value':7}),flush=True); time.sleep(5)"
+                       if mode == 'result' else "time.sleep(5)"))
+            def launch(*args, **kwargs):
+                return original_popen([sys.executable, '-c', code], **kwargs)
+            with self.subTest(mode=mode), \
+                 patch('paltalk_automation.room_opener.backend.room_workers.subprocess.Popen', side_effect=launch), \
+                 patch.object(threading, 'excepthook') as hook:
+                if mode == 'result':
+                    self.assertEqual(run_room_helper('states', [], lambda: False, timeout=2), 7)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'stopped'):
+                        run_room_helper('states', [], lambda: True, timeout=2)
+                hook.assert_not_called()
 
     def test_stalled_single_room_keeps_qt_event_loop_responsive(self):
         worker = RoomWorker(['Alpha'], 5, check_existing=True)

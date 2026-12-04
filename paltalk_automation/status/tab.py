@@ -1,8 +1,33 @@
 """Status message tab."""
+import json
+import subprocess
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
-from .automation import PRESENCE_STATES, set_presence, set_status
+from paltalk_automation.helper_process import PROJECT_ROOT, helper_command
+from .automation import PRESENCE_STATES
+
+
+def run_status_helper(message, presence, timeout=20):
+    try:
+        result = subprocess.run(
+            helper_command('status_helper_process'), cwd=str(PROJECT_ROOT),
+            input=json.dumps({'message': message, 'presence': presence}, ensure_ascii=True),
+            text=True, capture_output=True, timeout=timeout,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError('Paltalk did not respond in time. Check its window and try again.') from exc
+    try:
+        response = json.loads(result.stdout)
+        if not isinstance(response, dict) or type(response.get('ok')) is not bool:
+            raise ValueError('Invalid helper response')
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError('The Paltalk status helper stopped without a valid response.') from exc
+    if not response['ok']:
+        raise RuntimeError(response.get('error') or 'Paltalk could not update the status.')
+    if result.returncode:
+        raise RuntimeError('The Paltalk status helper exited unexpectedly.')
 
 
 class StatusWorker(QThread):
@@ -15,10 +40,7 @@ class StatusWorker(QThread):
 
     def run(self):
         try:
-            if self.presence:
-                set_presence(self.message)
-            else:
-                set_status(self.message)
+            run_status_helper(self.message, self.presence)
         except Exception as exc:
             self.result.emit(f'Could not update status: {exc}', False)
         else:

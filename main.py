@@ -14,8 +14,9 @@ def main():
         from paltalk_automation.admin_actions.backend import chat_reader_process
         from paltalk_automation.mic_timer.backend import mic_timer
         from paltalk_automation.room_opener.backend import room_helper_process
+        from paltalk_automation.status import status_helper_process
         helpers = {module.__name__.rsplit('.', 1)[-1]: module.main for module in (
-            camera_helper_process, chat_reader_process, mic_timer, room_helper_process,
+            camera_helper_process, chat_reader_process, mic_timer, room_helper_process, status_helper_process,
         )}
         helper = helpers.get(sys.argv[2])
         if helper is None:

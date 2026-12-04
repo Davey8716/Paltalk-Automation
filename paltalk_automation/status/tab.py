@@ -82,15 +82,20 @@ class StatusTab(QWidget):
         self.status_input = QLineEdit()
         self.status_input.setPlaceholderText('Enter a status message')
         self.status_input.setAccessibleName('Paltalk status message')
+        self.status_input.setMaximumWidth(350)
         self.status_button = QPushButton('Update status')
+        self.clear_status_button = QPushButton('Clear status')
         controls.addWidget(self.status_input)
         controls.addWidget(self.status_button)
+        controls.addWidget(self.clear_status_button)
+        controls.addStretch()
         layout.addLayout(controls)
         self.status_result = QLabel('')
         self.status_result.setWordWrap(True)
         layout.addWidget(self.status_result)
         layout.addStretch()
         self.status_button.clicked.connect(self.update_status)
+        self.clear_status_button.clicked.connect(self.clear_status)
         self.status_input.returnPressed.connect(self.update_status)
 
     def update_status(self):
@@ -102,6 +107,23 @@ class StatusTab(QWidget):
             return
         self.status_result.setText('Updating status...')
         self._start_worker(StatusWorker(message))
+
+    def clear_status(self, from_tray=False):
+        if self.status_worker is not None or self.is_closing():
+            return
+        self.status_result.setText('Clearing status...')
+        worker = StatusWorker('')
+        worker.result.connect(lambda text, success: self._clear_result(text, success, from_tray))
+        self._start_worker(worker, connect_result=False)
+
+    def _clear_result(self, text, success, from_tray):
+        if success:
+            self.status_input.clear()
+            self.status_result.setText('Status cleared in Paltalk.')
+        else:
+            self.status_result.setText(text)
+            if from_tray:
+                self.tray_error.emit(text)
 
     def _sync_presence(self):
         self.presence_group.setExclusive(False)
@@ -135,6 +157,7 @@ class StatusTab(QWidget):
     def _start_worker(self, worker, connect_result=True):
         self.status_worker = worker
         self.status_button.setEnabled(False)
+        self.clear_status_button.setEnabled(False)
         self.busy_changed.emit(True)
         if connect_result:
             worker.result.connect(lambda text, success: self.status_result.setText(text))
@@ -144,6 +167,7 @@ class StatusTab(QWidget):
     def _finished(self):
         self.status_worker = None
         self.status_button.setEnabled(not self.is_closing())
+        self.clear_status_button.setEnabled(not self.is_closing())
         self.busy_changed.emit(False)
         pending, self.pending_presence = self.pending_presence, None
         if pending and not self.is_closing():

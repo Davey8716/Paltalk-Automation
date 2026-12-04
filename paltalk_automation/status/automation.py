@@ -156,8 +156,8 @@ def _prepare_paltalk(a, require_focus=False):
 
 
 def set_status(message):
-    if not message.strip() or '\n' in message or '\r' in message:
-        raise ValueError('Enter a non-empty, single-line status message.')
+    if '\n' in message or '\r' in message:
+        raise ValueError('Enter a single-line status message.')
     clr = import_module('clr')
     root = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET' / 'assembly' / 'GAC_MSIL'
     for name in ('UIAutomationClient', 'UIAutomationTypes'):

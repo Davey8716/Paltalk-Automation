@@ -31,6 +31,12 @@ class TrayUi:
             presence_actions[state] = action
             action.triggered.connect(lambda checked, value=state: self.status_tab.update_presence(value, from_tray=True))
 
+        clear_status_action = menu.addAction('Clear status')
+        clear_status_action.triggered.connect(lambda: self.status_tab.clear_status(from_tray=True))
+        self.status_tab.busy_changed.connect(
+            lambda busy: clear_status_action.setEnabled(not busy and not self.status_tab.is_closing()))
+        clear_status_action.setEnabled(self.status_tab.status_worker is None and not self.status_tab.is_closing())
+
         def sync_presence(state):
             presence_group.setExclusive(False)
             for name, action in presence_actions.items():
@@ -39,7 +45,7 @@ class TrayUi:
 
         self.status_tab.presence_changed.connect(sync_presence)
         self.status_tab.tray_error.connect(lambda message: self.tray_icon.showMessage(
-            'Paltalk presence', message, QSystemTrayIcon.MessageIcon.Warning))
+            'Paltalk status', message, QSystemTrayIcon.MessageIcon.Warning))
         sync_presence(self.status_tab.current_presence)
         menu.addSeparator()
         room_action = menu.addAction("Open rooms")

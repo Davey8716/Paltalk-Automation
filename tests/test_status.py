@@ -101,6 +101,35 @@ class PresenceUiTests(unittest.TestCase):
         self.assertFalse(tab.presence_buttons['Invisible'].isChecked())
         self.assertEqual(errors, ['Could not update status'])
 
+    def test_clear_status_sends_empty_message_and_clears_input_on_success(self):
+        self.tab.status_input.setText('Draft')
+        self.tab.clear_status_button.click()
+        worker = self.tab.status_worker
+        self.assertEqual(worker.message, '')
+        self.assertFalse(worker.presence)
+        self.assertFalse(self.tab.status_button.isEnabled())
+        self.assertFalse(self.tab.clear_status_button.isEnabled())
+        worker.result.emit('Done', True)
+        worker.finished.emit()
+        self.assertEqual(self.tab.status_input.text(), '')
+        self.assertTrue(self.tab.clear_status_button.isEnabled())
+
+    def test_clear_failure_preserves_input_and_reports_tray_error(self):
+        self.tab.status_input.setText('Draft')
+        errors = []
+        self.tab.tray_error.connect(errors.append)
+        self.tab.clear_status(from_tray=True)
+        worker = self.tab.status_worker
+        worker.result.emit('Could not update status', False)
+        worker.finished.emit()
+        self.assertEqual(self.tab.status_input.text(), 'Draft')
+        self.assertEqual(errors, ['Could not update status'])
+
+    def test_empty_update_is_still_rejected(self):
+        self.tab.update_status()
+        self.assertIsNone(self.tab.status_worker)
+        self.assertEqual(self.tab.status_result.text(), 'Enter a status message.')
+
     def test_worker_dispatches_all_presence_states(self):
         self.worker_patch.stop()
         from paltalk_automation.status.tab import StatusWorker
@@ -139,6 +168,13 @@ class PresenceUiTests(unittest.TestCase):
             window.setup_tray()
         menu = window.tray_icon.contextMenu()
         actions = {action.text(): action for action in menu.actions()}
+        actions['Clear status'].trigger()
+        worker = self.tab.status_worker
+        self.assertEqual(worker.message, '')
+        self.assertFalse(actions['Clear status'].isEnabled())
+        worker.result.emit('Done', True)
+        worker.finished.emit()
+        self.assertTrue(actions['Clear status'].isEnabled())
         actions['Away'].trigger()
         self.assertTrue(actions['Online'].isEnabled())
         worker = self.tab.status_worker
@@ -185,6 +221,16 @@ class PresenceUiTests(unittest.TestCase):
 
 
 class PreparePaltalkTests(unittest.TestCase):
+    def test_empty_status_reaches_automation_and_multiline_is_rejected(self):
+        from unittest.mock import MagicMock
+        from paltalk_automation.status.automation import set_status
+        with patch('paltalk_automation.status.automation.import_module', return_value=MagicMock()), \
+             patch('paltalk_automation.status.automation._prepare_paltalk', side_effect=RuntimeError('prepared')):
+            with self.assertRaisesRegex(RuntimeError, 'prepared'):
+                set_status('')
+        with self.assertRaisesRegex(ValueError, 'single-line'):
+            set_status('one\ntwo')
+
     def test_waits_for_recreated_window_and_delayed_status_button_without_focus(self):
         from types import SimpleNamespace
         from unittest.mock import MagicMock

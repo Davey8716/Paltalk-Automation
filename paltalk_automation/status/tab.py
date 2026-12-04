@@ -1,33 +1,58 @@
 """Status message tab."""
 from PySide6.QtCore import QThread, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
-from .automation import set_status
+from .automation import PRESENCE_STATES, set_presence, set_status
 
 
 class StatusWorker(QThread):
     result = Signal(str, bool)
 
-    def __init__(self, message):
+    def __init__(self, message, presence=False):
         super().__init__()
         self.message = message
+        self.presence = presence
 
     def run(self):
         try:
-            set_status(self.message)
+            if self.presence:
+                set_presence(self.message)
+            else:
+                set_status(self.message)
         except Exception as exc:
             self.result.emit(f'Could not update status: {exc}', False)
         else:
-            self.result.emit('Status updated in Paltalk.', True)
+            self.result.emit(f'Presence set to {self.message} in Paltalk.' if self.presence else 'Status updated in Paltalk.', True)
 
 
 class StatusTab(QWidget):
+    presence_changed = Signal(str)
+    busy_changed = Signal(bool)
+    tray_error = Signal(str)
+
     def __init__(self, parent=None, is_closing=None):
         super().__init__(parent)
         self.is_closing = is_closing or (lambda: False)
         self.status_worker = None
+        self.current_presence = ''
+        self.pending_presence = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(38, 10, 38, 32)
+        layout.addWidget(QLabel('Paltalk presence'))
+        presence_controls = QHBoxLayout()
+        self.presence_group = QButtonGroup(self)
+        self.presence_buttons = {}
+        for state in PRESENCE_STATES:
+            button = QRadioButton(state)
+            self.presence_group.addButton(button)
+            self.presence_buttons[state] = button
+            presence_controls.addWidget(button)
+            button.clicked.connect(lambda checked, value=state: self.update_presence(value))
+        presence_controls.addStretch()
+        layout.addLayout(presence_controls)
+        presence_hint = QLabel('Selection shows the last presence set from this app.')
+        presence_hint.setWordWrap(True)
+        layout.addWidget(presence_hint)
         label = QLabel('Set your Paltalk status message. Keep the Paltalk window visible.')
         label.setWordWrap(True)
         layout.addWidget(label)
@@ -53,14 +78,51 @@ class StatusTab(QWidget):
         if not message.strip():
             self.status_result.setText('Enter a status message.')
             return
-        self.status_button.setEnabled(False)
         self.status_result.setText('Updating status...')
-        worker = StatusWorker(message)
+        self._start_worker(StatusWorker(message))
+
+    def _sync_presence(self):
+        self.presence_group.setExclusive(False)
+        for state, button in self.presence_buttons.items():
+            button.setChecked(state == self.current_presence)
+        self.presence_group.setExclusive(True)
+        self.presence_changed.emit(self.current_presence)
+
+    def update_presence(self, state, from_tray=False):
+        # A radio button or QAction changes its check state before emitting clicked.
+        self._sync_presence()
+        if self.is_closing() or state not in PRESENCE_STATES:
+            return
+        if self.status_worker is not None:
+            self.pending_presence = (state, from_tray)
+            self.status_result.setText(f'Presence {state} queued...')
+            return
+        self.status_result.setText(f'Changing presence to {state}...')
+        worker = StatusWorker(state, presence=True)
+        worker.result.connect(lambda text, success: self._presence_result(state, from_tray, text, success))
+        self._start_worker(worker, connect_result=False)
+
+    def _presence_result(self, state, from_tray, text, success):
+        if success:
+            self.current_presence = state
+        self._sync_presence()
+        self.status_result.setText(text)
+        if not success and from_tray:
+            self.tray_error.emit(text)
+
+    def _start_worker(self, worker, connect_result=True):
         self.status_worker = worker
-        worker.result.connect(lambda text, success: self.status_result.setText(text))
+        self.status_button.setEnabled(False)
+        self.busy_changed.emit(True)
+        if connect_result:
+            worker.result.connect(lambda text, success: self.status_result.setText(text))
         worker.finished.connect(self._finished)
         worker.start()
 
     def _finished(self):
         self.status_worker = None
         self.status_button.setEnabled(not self.is_closing())
+        self.busy_changed.emit(False)
+        pending, self.pending_presence = self.pending_presence, None
+        if pending and not self.is_closing():
+            self.update_presence(*pending)

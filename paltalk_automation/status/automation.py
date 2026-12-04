@@ -8,6 +8,62 @@ from pathlib import Path
 
 import psutil
 
+PRESENCE_STATES = {
+    'Online': 'Online',
+    'Away': 'Away',
+    'Do Not Disturb': 'Do-Not-Disturb',
+    'Invisible': 'Invisible',
+}
+
+
+def set_presence(state):
+    """Invoke one of Paltalk's named presence actions."""
+    if state not in PRESENCE_STATES:
+        raise ValueError('Unknown presence state.')
+    clr = import_module('clr')
+    root = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET' / 'assembly' / 'GAC_MSIL'
+    for name in ('UIAutomationClient', 'UIAutomationTypes'):
+        paths = sorted((root / name).glob(f'*/{name}.dll'))
+        clr.AddReference(str(paths[-1]) if paths else name)
+    a = import_module('System.Windows.Automation')
+    pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
+            if (p.info.get('name') or '').lower() == 'paltalk.exe'}
+    if not pids:
+        raise RuntimeError('Paltalk is not running.')
+    desktop = a.AutomationElement.RootElement
+
+    def windows():
+        return [w for w in desktop.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+                if w.Current.ProcessId in pids and not w.Current.IsOffscreen]
+
+    main = next((w for w in windows() if w.Current.ClassName == 'qtctrl::WindowContainer'
+                 and w.Current.Name == 'Paltalk'), None)
+    if main is None:
+        raise RuntimeError('Open and show the Paltalk main window, then try again.')
+
+    def popup_window():
+        return next((w for w in windows() if w.Current.ClassName == 'ui::widgets::MyStatusWidget'), None)
+
+    popup = popup_window()
+    if popup is None:
+        button = main.FindFirst(a.TreeScope.Descendants, a.PropertyCondition(
+            a.AutomationElement.NameProperty, 'MyUserFull_Status_StatusButton'))
+        if button is None or button.Current.IsOffscreen or not button.Current.IsEnabled:
+            raise RuntimeError('Paltalk status button is not visible or available.')
+        button.GetCurrentPattern(a.InvokePattern.Pattern).Invoke()
+        for _ in range(20):
+            time.sleep(0.1)
+            popup = popup_window()
+            if popup is not None:
+                break
+    if popup is None:
+        raise RuntimeError('Paltalk did not open the status menu.')
+    action = popup.FindFirst(a.TreeScope.Descendants, a.PropertyCondition(
+        a.AutomationElement.NameProperty, 'MyUserFull_Status_Action' + PRESENCE_STATES[state]))
+    if action is None or action.Current.IsOffscreen or not action.Current.IsEnabled:
+        raise RuntimeError(f'Paltalk {state} option is not available.')
+    action.GetCurrentPattern(a.InvokePattern.Pattern).Invoke()
+
 
 def _bring_to_foreground(user32, kernel32, hwnd, belongs_to_paltalk):
     """Activate Paltalk even when the request originates in a worker thread."""

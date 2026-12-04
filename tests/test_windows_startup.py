@@ -13,12 +13,14 @@ from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 from paltalk_automation import windows_startup
 from paltalk_automation.ui_tabs.settings_menu_ui import SettingsMenuUi
 from paltalk_automation.ui_tabs.tray_ui import TrayUi
+from paltalk_automation.status.tab import StatusTab
 
 
 class MenuWindow(SettingsMenuUi, QWidget):
     def __init__(self):
         super().__init__()
         self.tabs = QTabWidget(self)
+        self.status_tab = StatusTab(self)
         self.create_settings_menu(self.tabs)
 
 

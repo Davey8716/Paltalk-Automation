@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QActionGroup, QIcon
 from PySide6.QtWidgets import QMenu, QStyle, QSystemTrayIcon
+from paltalk_automation.status.automation import PRESENCE_STATES
 
 
 class TrayUi:
@@ -19,6 +20,28 @@ class TrayUi:
         self.tray_icon.setToolTip("Paltalk Automation")
         menu = QMenu(self)
         menu.addAction("Open Paltalk Automation", self.restore_from_tray)
+        menu.addSeparator()
+        presence_group = QActionGroup(menu)
+        presence_group.setExclusive(True)
+        presence_actions = {}
+        for state in PRESENCE_STATES:
+            action = menu.addAction(state)
+            action.setCheckable(True)
+            presence_group.addAction(action)
+            presence_actions[state] = action
+            action.triggered.connect(lambda checked, value=state: self.status_tab.update_presence(value, from_tray=True))
+
+        def sync_presence(state):
+            presence_group.setExclusive(False)
+            for name, action in presence_actions.items():
+                action.setChecked(name == state)
+            presence_group.setExclusive(True)
+
+        self.status_tab.presence_changed.connect(sync_presence)
+        self.status_tab.tray_error.connect(lambda message: self.tray_icon.showMessage(
+            'Paltalk presence', message, QSystemTrayIcon.MessageIcon.Warning))
+        sync_presence(self.status_tab.current_presence)
+        menu.addSeparator()
         room_action = menu.addAction("Open rooms")
         room_action.triggered.connect(self.start_button.click)
         def update_room_action():

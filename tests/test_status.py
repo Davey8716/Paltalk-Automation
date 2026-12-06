@@ -214,6 +214,19 @@ class PresenceUiTests(unittest.TestCase):
         self.assertEqual([action.text() for action in window.tray_sections['room_administration'][1:]],
                          ['Show Admin Console', 'Clear mic queue', 'Clear chat history', 'Close room'])
         actions = {action.text(): action for action in menu.actions()}
+        camera = actions['Start camera monitoring']
+        window.camera_worker = object()
+        window.camera_start.setEnabled(False)
+        window.camera_stop.setEnabled(True)
+        self.assertEqual(camera.text(), 'Stop camera monitoring')
+        self.assertTrue(camera.isEnabled())
+        window.camera_stop.setEnabled(False)
+        self.assertEqual(camera.text(), 'Stop camera monitoring')
+        self.assertFalse(camera.isEnabled())
+        window.camera_worker = None
+        window.camera_start.setEnabled(True)
+        self.assertEqual(camera.text(), 'Start camera monitoring')
+        self.assertTrue(camera.isEnabled())
         with patch('paltalk_automation.ui_tabs.tray_ui.RoomAdminWorker') as admin_worker:
             actions['Clear mic queue'].trigger()
             admin_worker.assert_called_once_with('clear_queue', 'Clear mic queue')

@@ -5,7 +5,7 @@ import ctypes
 from ctypes import wintypes
 import sys
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal
 import json
 import subprocess
 from paltalk_automation.helper_process import PROJECT_ROOT, helper_command
@@ -37,6 +37,17 @@ class RoomAdminWorker(QThread):
                 self.result.emit(f'{self.label}: confirmed in Paltalk; contents not independently verified.', True)
             else:
                 self.result.emit(f'{self.label}: action sent to Paltalk.', True)
+
+
+class EnabledChangeObserver(QObject):
+    def __init__(self, callback, parent):
+        super().__init__(parent)
+        self.callback = callback
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.EnabledChange:
+            self.callback()
+        return False
 
 
 class TrayMenu(QMenu):
@@ -164,9 +175,9 @@ class TrayUi:
         add_heading('Camera Opener')
         camera_action = menu.addAction('Start camera monitoring')
         def update_camera_action():
-            if self.camera_stop.isEnabled():
+            if self.camera_stop.isEnabled() or getattr(self, 'camera_worker', None) is not None:
                 camera_action.setText('Stop camera monitoring')
-                camera_action.setEnabled(True)
+                camera_action.setEnabled(self.camera_stop.isEnabled())
             else:
                 camera_action.setText('Start camera monitoring')
                 camera_action.setEnabled(self.camera_start.isEnabled())
@@ -178,6 +189,9 @@ class TrayUi:
         camera_action.triggered.connect(toggle_camera_monitoring)
         camera_action.triggered.connect(update_camera_action)
         menu.aboutToShow.connect(update_camera_action)
+        camera_observer = EnabledChangeObserver(update_camera_action, menu)
+        self.camera_start.installEventFilter(camera_observer)
+        self.camera_stop.installEventFilter(camera_observer)
         update_camera_action()
         add_toggle('Start cameras when Paltalk starts', self.camera_auto)
         add_toggle('Portrait adjustment', self.camera_portrait_adjustment)

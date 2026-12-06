@@ -146,6 +146,55 @@ class MicTimerRoutingTests(unittest.TestCase):
         self.scan(1, 'oliver57', 25)
         self.assertIn('resumed oliver57', self.window.mic_timer_logs[0].toPlainText())
 
+    def test_announcement_fires_once_per_confirmed_speaker_and_room(self):
+        worker = MicTimerWorker('Time is up', 10)
+        worker.send_announcement = MagicMock()
+        def scan(room, name, now):
+            worker.handle_scan({'room': [room], 'speaker': name}, now)
+        scan(1, 'Alice', 0)
+        scan(1, 'Alice', 5)
+        worker.send_announcement.assert_not_called()
+        scan(1, 'Alice', 11)
+        scan(1, 'Alice', 20)
+        worker.send_announcement.assert_called_once_with((1,), 'Time is up')
+        scan(1, 'Bob', 21)
+        scan(1, 'Bob', 32)
+        self.assertEqual(worker.send_announcement.call_count, 2)
+        scan(2, 'Bob', 33)
+        scan(2, 'Bob', 44)
+        self.assertEqual(worker.send_announcement.call_count, 3)
+
+    def test_announcement_settings_can_change_during_monitoring(self):
+        worker = MicTimerWorker('', 30)
+        worker.send_announcement = MagicMock()
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 0)
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 5)
+        worker.set_announcement('  Please finish up  ', 10)
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 10)
+        worker.send_announcement.assert_called_once_with((1,), 'Please finish up')
+
+    def test_controls_stay_editable_and_update_running_worker(self):
+        tab = MicTimerTab()
+        tab.mic_timer_worker = MagicMock()
+        tab.mic_message.setText('Please finish up')
+        tab.mic_time.setCurrentIndex(1)
+        self.assertTrue(tab.mic_message.isEnabled())
+        self.assertTrue(tab.mic_time.isEnabled())
+        tab.mic_timer_worker.set_announcement.assert_called_with('Please finish up', 60)
+        tab.mic_timer_worker = None
+        tab.close()
+
+    def test_failed_announcement_is_logged_and_not_retried(self):
+        worker = MicTimerWorker('Time is up', 5)
+        worker.send_announcement = MagicMock(side_effect=RuntimeError('draft exists'))
+        messages = []
+        worker.room_message.connect(lambda room, message: messages.append(message))
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 0)
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 5)
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 10)
+        worker.send_announcement.assert_called_once()
+        self.assertTrue(any('draft exists' in message for message in messages))
+
     def test_scan_error_and_empty_room_are_reported(self):
         with self.assertRaisesRegex(RuntimeError, 'OCR failed'):
             self.worker.handle_scan({'error': 'OCR failed'}, 0)

@@ -3,6 +3,8 @@
 import json
 import sys
 import ctypes
+import time
+from ctypes import wintypes
 
 import psutil
 from PIL import Image, ImageGrab
@@ -51,6 +53,7 @@ class MicTimeTracker:
                 messages.append(f"Mic timer: {state['name']} finished after approximately {int(state['elapsed'])} observed seconds.")
             state['name'] = name or None
             state['elapsed'] = 0.0
+            state['announced'] = False
             self.last_report = None
             if name:
                 messages.append(f'Mic timer: {name} started talking.')
@@ -159,8 +162,84 @@ def scan():
     return {'room': list(element.GetRuntimeId()), 'speaker': speaker}
 
 
+def send_room_message(room_id, message):
+    """Send only to the room whose member list was timed, without replacing a draft."""
+    if not isinstance(message, str) or not message.strip() or '\n' in message or '\r' in message:
+        raise ValueError('Enter a nonempty single-line chat message.')
+    a = _uia()
+    pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
+            if (p.info.get('name') or '').lower() == 'paltalk.exe'}
+    windows = a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+    matches = []
+    for window in windows:
+        if window.Current.ProcessId not in pids or window.Current.ClassName != 'qtctrl::WindowContainer':
+            continue
+        lists = window.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+            a.AutomationElement.ClassNameProperty, 'ui::rooms::member_list::RoomMemberListWidget'))
+        if any(not item.Current.IsOffscreen and list(item.GetRuntimeId()) == list(room_id) for item in lists):
+            matches.append(window)
+    if len(matches) != 1:
+        raise RuntimeError('The timed room is no longer visible; message was not sent.')
+    window = matches[0]
+    lists = [item for item in window.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+        a.AutomationElement.ClassNameProperty, 'ui::rooms::member_list::RoomMemberListWidget'))
+        if not item.Current.IsOffscreen]
+    if len(lists) != 1:
+        raise RuntimeError('The visible room is ambiguous; message was not sent.')
+    edits = window.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+        a.AutomationElement.ControlTypeProperty, a.ControlType.Edit))
+    edits = [e for e in edits if e.Current.Name == 'Send message' and not e.Current.IsOffscreen and e.Current.IsEnabled]
+    if len(edits) != 1:
+        raise RuntimeError('Could not identify the room chat entry; message was not sent.')
+    edit = edits[0]
+    value = edit.GetCurrentPattern(a.ValuePattern.Pattern)
+    if value.Current.IsReadOnly or value.Current.Value:
+        raise RuntimeError('The room chat entry is unavailable or contains a draft; message was not sent.')
+    # Keyboard events go to the foreground window, even if UI Automation reports
+    # that the edit control has focus within an inactive Paltalk window.
+    from paltalk_automation.status.automation import _bring_to_foreground
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+    def belongs_to_paltalk(hwnd):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value in pids
+
+    if not _bring_to_foreground(user32, kernel32, window.Current.NativeWindowHandle, belongs_to_paltalk):
+        raise RuntimeError('Could not bring Paltalk to the foreground; message was not sent.')
+    edit.SetFocus()
+    if not edit.Current.HasKeyboardFocus:
+        raise RuntimeError('Could not focus the room chat entry; message was not sent.')
+    value.SetValue(message)
+    for _ in range(20):
+        if value.Current.Value == message:
+            break
+        time.sleep(.05)
+    if not belongs_to_paltalk(user32.GetForegroundWindow()) or not edit.Current.HasKeyboardFocus or value.Current.Value != message:
+        raise RuntimeError('Chat focus or text changed before sending; check the room entry.')
+    user32.keybd_event(13, 0, 0, 0)
+    user32.keybd_event(13, 0, 2, 0)
+    for _ in range(40):
+        time.sleep(.05)
+        if not value.Current.Value:
+            return
+    raise RuntimeError('Paltalk did not clear the chat entry after sending; check the room.')
+
+
 def main():
     try:
+        if len(sys.argv) > 1 and sys.argv[1] == 'send':
+            payload = json.load(sys.stdin)
+            send_room_message(payload['room'], payload['message'])
+            print(json.dumps({'sent': True}))
+            return
         print(json.dumps(scan(), ensure_ascii=True))
     except Exception as exc:
         message = str(exc).splitlines()[0].strip() or type(exc).__name__

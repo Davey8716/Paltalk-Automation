@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
 
@@ -54,10 +54,28 @@ class MicTimerTab(QWidget):
             columns.addLayout(column)
         room_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout.addWidget(room_section)
+        announcement = QHBoxLayout()
+        announcement.addWidget(QLabel('Chat message:'))
+        self.mic_message = QLineEdit()
+        self.mic_message.setPlaceholderText('Message to post when a speaker reaches the selected time')
+        announcement.addWidget(self.mic_message, 1)
+        announcement.addWidget(QLabel('Mic time:'))
+        self.mic_time = QComboBox()
+        for seconds in (30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 3600):
+            label = f'{seconds} seconds' if seconds < 60 else f'{seconds // 60} minute' + ('s' if seconds != 60 else '')
+            self.mic_time.addItem(label, seconds)
+        announcement.addWidget(self.mic_time)
+        layout.addLayout(announcement)
         layout.addStretch(1)
         self.mic_timer_start.clicked.connect(self.start_mic_timer)
         self.mic_timer_stop.clicked.connect(self.stop_mic_timer)
         self.mic_timer_clear.clicked.connect(self.clear_mic_timer_logs)
+        self.mic_message.textChanged.connect(self.update_announcement)
+        self.mic_time.currentIndexChanged.connect(self.update_announcement)
+
+    def update_announcement(self, *_):
+        if self.mic_timer_worker:
+            self.mic_timer_worker.set_announcement(self.mic_message.text(), self.mic_time.currentData())
 
     def clear_mic_timer_logs(self):
         for log in self.mic_timer_logs:
@@ -86,7 +104,7 @@ class MicTimerTab(QWidget):
     def start_mic_timer(self):
         if self.mic_timer_worker:
             return
-        self.mic_timer_worker = MicTimerWorker()
+        self.mic_timer_worker = MicTimerWorker(self.mic_message.text().strip(), self.mic_time.currentData())
         self.mic_timer_rooms.clear()
         for log in self.mic_timer_logs:
             log.appendPlainText('New timer session')

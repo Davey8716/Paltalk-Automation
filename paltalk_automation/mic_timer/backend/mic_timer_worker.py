@@ -3,6 +3,7 @@
 import json
 import subprocess
 import time
+from threading import Lock
 from PySide6.QtCore import QThread, Signal
 from paltalk_automation.helper_process import helper_command, PROJECT_ROOT
 from .mic_timer import MicTimeTracker
@@ -12,9 +13,17 @@ class MicTimerWorker(QThread):
     message = Signal(str)
     room_message = Signal(object, str)
 
-    def __init__(self):
+    def __init__(self, chat_message='', threshold=None):
         super().__init__()
         self.tracker = MicTimeTracker()
+        self._settings_lock = Lock()
+        self.chat_message = chat_message
+        self.threshold = threshold
+
+    def set_announcement(self, message, threshold):
+        with self._settings_lock:
+            self.chat_message = message.strip()
+            self.threshold = threshold
 
     def handle_scan(self, data, now):
         if 'error' in data:
@@ -29,6 +38,21 @@ class MicTimerWorker(QThread):
             target = previous_room if message.startswith('Mic timer: room changed;') else room
             self.room_message.emit(target, message)
         state = self.tracker.rooms[room]
+        with self._settings_lock:
+            chat_message, threshold = self.chat_message, self.threshold
+        if (chat_message and threshold and state['name']
+                and self.tracker.last_sample is not None
+                and self.tracker.candidate == speaker.casefold()
+                and state['name'].casefold() == speaker.casefold()
+                and state['elapsed'] >= threshold and not state.get('announced')):
+            state['announced'] = True
+            try:
+                self.send_announcement(room, chat_message)
+                self.room_message.emit(room, f'Mic timer: posted chat message for {state["name"]}.')
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                self.room_message.emit(room, f'Mic timer: could not post chat message: {exc}')
+                self.message.emit(f'Mic timer: could not post chat message: {exc}')
+                return
         if previous_room is not None and previous_room != room and not messages:
             status = 'Room changed; waiting to confirm the speaker in the newly visible room.'
         elif self.tracker.candidate == speaker.casefold() and (state['name'] or '').casefold() == speaker.casefold():
@@ -36,6 +60,19 @@ class MicTimerWorker(QThread):
         else:
             status = f'Waiting to confirm speaker: {speaker}.' if speaker else 'Waiting to confirm an empty mic.'
         self.message.emit(status)
+
+    def send_announcement(self, room, chat_message):
+        result = subprocess.run(
+            helper_command('mic_timer', 'send'), cwd=str(PROJECT_ROOT),
+            input=json.dumps({'room': room, 'message': chat_message}).encode('utf-8'),
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            data = json.loads(result.stdout.decode('utf-8'))
+        except (ValueError, UnicodeError) as exc:
+            raise RuntimeError('Paltalk chat helper did not respond.') from exc
+        if not data.get('sent'):
+            raise RuntimeError(data.get('error', 'Paltalk chat helper failed.'))
 
     def report_scan_error(self, error):
         self.tracker.pause()

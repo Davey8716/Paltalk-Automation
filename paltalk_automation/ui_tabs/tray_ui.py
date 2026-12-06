@@ -45,6 +45,8 @@ class TrayMenu(QMenu):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        # The tray contains many actions; keep them within the available screen height.
+        self.setStyleSheet('QMenu::item { padding: 2px 28px; }')
         self._mouse_hook = None
         self._mouse_callback = None
         self._user32 = None
@@ -135,7 +137,7 @@ class TrayUi:
         def add_heading(text):
             heading = QLabel(text)
             heading.setObjectName('traySectionHeading')
-            heading.setStyleSheet('QLabel { background: #2a3140; color: #aebbd0; font-weight: 700; padding: 7px 12px 3px 12px; }')
+            heading.setStyleSheet('QLabel { background: #2a3140; color: #aebbd0; font-weight: 700; padding: 3px 12px 2px 12px; }')
             heading.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             action = QWidgetAction(menu)
             action.setDefaultWidget(heading)

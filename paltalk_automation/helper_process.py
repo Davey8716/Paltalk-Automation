@@ -18,6 +18,7 @@ def helper_command(module, *args):
         'chat_reader_process': 'admin_actions.backend.chat_reader_process',
         'mic_timer': 'mic_timer.backend.mic_timer',
         'status_helper_process': 'status.status_helper_process',
+        'admin_console_helper': 'admin_actions.backend.admin_console_helper',
     }
     return [executable, '-m', f'paltalk_automation.{modules[module]}', *args]
 

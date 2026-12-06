@@ -11,6 +11,7 @@ class ShutdownCoordinatorTests(unittest.TestCase):
         window._quitting = True
         window._closing_pending = False
         window.tray_icon = None
+        window.room_admin_worker = None
         window.mic_timer_tab = SimpleNamespace(mic_timer_worker=None)
         window.status_tab = SimpleNamespace(status_worker=None)
         window.admin_actions_tab = SimpleNamespace(chat_reader_worker=None)

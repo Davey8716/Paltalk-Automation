@@ -186,8 +186,14 @@ class PresenceUiTests(unittest.TestCase):
         menu = window.tray_icon.contextMenu()
         from PySide6.QtWidgets import QWidgetAction
         sections = [action.defaultWidget().text() for action in menu.actions() if isinstance(action, QWidgetAction)]
-        self.assertEqual(sections, ['Presence', 'User controls', 'Automation', 'Settings'])
+        self.assertEqual(sections, ['Presence', 'User controls', 'Room administration', 'Automation', 'Settings'])
         actions = {action.text(): action for action in menu.actions()}
+        with patch('paltalk_automation.ui_tabs.tray_ui.RoomAdminWorker') as admin_worker:
+            actions['Clear mic queue'].trigger()
+            admin_worker.assert_called_once_with('clear_queue', 'Clear mic queue')
+            self.assertFalse(actions['Close room'].isEnabled())
+            window.room_admin_finished()
+            self.assertTrue(actions['Close room'].isEnabled())
         posting = actions['Start timed posting']
         self.assertFalse(posting.isEnabled())
         self.assertFalse(window.mic_timer_tab.post_timer.isActive())

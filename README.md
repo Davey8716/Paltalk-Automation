@@ -85,3 +85,7 @@ In **Timed chat posting**, enter a message, choose an interval, and click **Star
 The mic time, post timer, and speaker restriction selections are saved in `%LOCALAPPDATA%\Paltalk_Automation\timer_state.json`. Both actions start stopped when the app opens and can be started or stopped from the system tray.
 
 Each chat message field has its own saved-message dropdown. Type a message and click **Save** to add it, then choose it from the dropdown to reuse it. Select a saved message and click **Delete** to remove it. Enter and Delete keyboard shortcuts remain available.
+
+## Room administration from the tray
+
+The tray menu provides Show Admin Console, Clear mic queue, Clear chat history and Close room for one visible Paltalk room. Close room automatically confirms Paltalk's confirmation. Keep Paltalk visible and unobscured; the room menu is read from the screen. An already open Admin Console is reused only when its title matches the visible room. Tray notifications report whether an action was sent or an error occurred.

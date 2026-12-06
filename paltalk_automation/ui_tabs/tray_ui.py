@@ -2,10 +2,38 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal
+import json
+import subprocess
+from paltalk_automation.helper_process import PROJECT_ROOT, helper_command
 from PySide6.QtGui import QActionGroup, QIcon
 from PySide6.QtWidgets import QLabel, QMenu, QStyle, QSystemTrayIcon, QWidgetAction
 from paltalk_automation.status.automation import PRESENCE_STATES
+
+
+class RoomAdminWorker(QThread):
+    result = Signal(str, bool)
+
+    def __init__(self, action, label):
+        super().__init__()
+        self.action, self.label = action, label
+
+    def run(self):
+        try:
+            result = subprocess.run(helper_command('admin_console_helper'), cwd=str(PROJECT_ROOT),
+                input=json.dumps({'action': self.action}), text=True, capture_output=True, timeout=35,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            data = json.loads(result.stdout)
+            if result.returncode or not isinstance(data, dict) or data.get('ok') is not True:
+                raise RuntimeError(data.get('error', 'Paltalk did not complete the action.') if isinstance(data, dict)
+                                   else 'Invalid response from Paltalk helper.')
+        except (OSError, ValueError, subprocess.TimeoutExpired, RuntimeError) as exc:
+            self.result.emit(f'{self.label}: {exc}', False)
+        else:
+            if self.action in ('clear_queue', 'clear_history'):
+                self.result.emit(f'{self.label}: confirmed in Paltalk; contents not independently verified.', True)
+            else:
+                self.result.emit(f'{self.label}: action sent to Paltalk.', True)
 
 
 class TrayUi:
@@ -64,6 +92,16 @@ class TrayUi:
         self.status_tab.tray_error.connect(lambda message: self.tray_icon.showMessage(
             'Paltalk controls', message, QSystemTrayIcon.MessageIcon.Warning))
         sync_presence(self.status_tab.current_presence)
+        add_heading('Room administration')
+        self.room_admin_worker = None
+        self.room_admin_actions = []
+        for label, command in (('Show Admin Console', 'show_console'),
+                               ('Clear mic queue', 'clear_queue'),
+                               ('Clear chat history', 'clear_history'),
+                               ('Close room', 'close_room')):
+            action = menu.addAction(label)
+            action.triggered.connect(lambda checked=False, cmd=command, title=label: self.start_room_admin(cmd, title))
+            self.room_admin_actions.append(action)
         add_heading('Automation')
         room_action = menu.addAction("Open rooms")
         room_action.triggered.connect(self.start_button.click)
@@ -144,6 +182,24 @@ class TrayUi:
         self.tray_icon.activated.connect(self.tray_activated)
         self.tray_icon.show()
 
+
+    def start_room_admin(self, command, label):
+        if self.room_admin_worker is not None or getattr(self, '_closing_pending', False):
+            return
+        worker = RoomAdminWorker(command, label)
+        self.room_admin_worker = worker
+        for action in self.room_admin_actions:
+            action.setEnabled(False)
+        worker.result.connect(lambda text, ok: self.tray_icon.showMessage(
+            'Room administration', text,
+            QSystemTrayIcon.MessageIcon.Information if ok else QSystemTrayIcon.MessageIcon.Warning))
+        worker.finished.connect(self.room_admin_finished)
+        worker.start()
+
+    def room_admin_finished(self):
+        self.room_admin_worker = None
+        for action in self.room_admin_actions:
+            action.setEnabled(not getattr(self, '_closing_pending', False))
 
     def restore_from_tray(self):
         self.showNormal()

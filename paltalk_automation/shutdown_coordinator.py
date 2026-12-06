@@ -12,6 +12,7 @@ class ShutdownCoordinator:
         window = self.window
         return (
             (window.status_tab.status_worker, False),
+            (getattr(window, 'room_admin_worker', None), False),
             (window.mic_timer_tab.mic_timer_worker, True),
             (getattr(window.mic_timer_tab, 'timed_post_worker', None), False),
             (window.admin_actions_tab.chat_reader_worker, True),

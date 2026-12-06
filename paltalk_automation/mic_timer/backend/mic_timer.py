@@ -278,11 +278,11 @@ def _member_row(lines, name, talking_only=False):
     return matches[0]
 
 
-def _restriction_action(room_id, name, remove=False, inspect_only=False):
+def _restriction_action(room_id, name, remove=False):
     a, pids, x, top, image, lines = _member_list_snapshot(room_id)
-    if not remove and not inspect_only and _normal(talking_now(lines, image)) != _normal(name):
+    if not remove and _normal(talking_now(lines, image)) != _normal(name):
         raise RuntimeError('The speaker changed before the restriction could be applied.')
-    line, words = _member_row(lines, name, talking_only=not remove and not inspect_only)
+    line, words = _member_row(lines, name, talking_only=not remove)
     px = x + (words[0]['left'] + words[-1]['right']) // 2
     py = top + (line['top'] + line['bottom']) // 2
     user32 = ctypes.WinDLL('user32', use_last_error=True)
@@ -312,10 +312,6 @@ def _restriction_action(room_id, name, remove=False, inspect_only=False):
         user32.keybd_event(27, 0, 0, 0)
         user32.keybd_event(27, 0, 2, 0)
         raise RuntimeError(f'Could not find {"Remove Restrictions" if remove else "Restrict"} for {name}.')
-    if inspect_only:
-        user32.keybd_event(27, 0, 0, 0)
-        user32.keybd_event(27, 0, 2, 0)
-        return
     option = options[0]
     mx = int(rect.X + (option['words'][0]['left'] + option['words'][-1]['right']) / 4)
     my = int(rect.Y + (option['top'] + option['bottom']) / 4)
@@ -336,8 +332,6 @@ def temporarily_restrict(room_id, name):
     time.sleep(5)
     try:
         _restriction_action(room_id, name, remove=True)
-        time.sleep(.3)
-        _restriction_action(room_id, name, inspect_only=True)
     except Exception as exc:
         raise RuntimeError(f'{name} was restricted, but could not be unrestricted automatically: {exc}. Remove the restriction manually.') from exc
 

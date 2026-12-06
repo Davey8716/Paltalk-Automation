@@ -61,7 +61,7 @@ class MicTimerWorker(QThread):
             state['restriction_attempted'] = True
             try:
                 self.restrict_speaker(room, state['name'])
-                self.room_message.emit(room, f'Mic timer: restricted and released {state["name"]}.')
+                self.room_message.emit(room, f'Mic timer: attempted to restrict and release {state["name"]}.')
             except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 self.room_message.emit(room, f'Mic timer: restriction failed: {exc}')
                 self.message.emit(f'Mic timer: restriction failed: {exc}')

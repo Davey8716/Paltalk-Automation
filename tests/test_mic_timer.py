@@ -1,12 +1,12 @@
 import unittest
 import os
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call, patch
 from PIL import Image, ImageDraw
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from paltalk_automation.mic_timer.backend.mic_timer import MicTimeTracker, talking_now
+from paltalk_automation.mic_timer.backend.mic_timer import MicTimeTracker, talking_now, temporarily_restrict
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
 from paltalk_automation.mic_timer.ui_tabs.mic_timer_tab import MicTimerTab
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
@@ -105,6 +105,22 @@ class MicTimeTrackerTests(unittest.TestCase):
         self.assertEqual(tracker.rooms[(1,)]['elapsed'], 5)
         tracker.observe((1,), 'oliver57', 110)
         self.assertEqual(tracker.rooms[(1,)]['elapsed'], 10)
+
+
+class RestrictionSequenceTests(unittest.TestCase):
+    def test_restriction_and_release_are_the_only_menu_actions(self):
+        with patch('paltalk_automation.mic_timer.backend.mic_timer._restriction_action') as action, \
+             patch('paltalk_automation.mic_timer.backend.mic_timer.time.sleep') as sleep:
+            temporarily_restrict((1,), 'Alice')
+        self.assertEqual(action.call_args_list, [call((1,), 'Alice'), call((1,), 'Alice', remove=True)])
+        sleep.assert_called_once_with(5)
+
+    def test_failed_release_reports_manual_removal(self):
+        with patch('paltalk_automation.mic_timer.backend.mic_timer._restriction_action',
+                   side_effect=[None, RuntimeError('room unavailable')]), \
+             patch('paltalk_automation.mic_timer.backend.mic_timer.time.sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'Remove the restriction manually'):
+                temporarily_restrict((1,), 'Alice')
 
 
 class MicTimerRoutingTests(unittest.TestCase):

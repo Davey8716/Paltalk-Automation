@@ -2,10 +2,11 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import settings
+from .login_launcher import open_login_apps
 from .camera_opener.ui_tabs.camera_opener_ui import CameraOpenerUi
 from .room_opener.ui_tabs.room_opener_ui import RoomOpenerUi
 from .foreground import ForegroundTracker
@@ -84,6 +85,9 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         toolbar = QHBoxLayout()
+        login_button = QPushButton('Open Paltalk and Proton Mail')
+        login_button.clicked.connect(self.open_login_apps)
+        toolbar.addWidget(login_button)
         toolbar.addStretch()
         toolbar.addWidget(settings_button)
         layout.addLayout(toolbar)
@@ -139,6 +143,11 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
 
 
 
+
+    def open_login_apps(self):
+        errors = open_login_apps()
+        if errors:
+            QMessageBox.warning(self, 'Open Paltalk and Proton Mail', '\n'.join(errors))
 
     def closeEvent(self, event):
         self.shutdown_coordinator.close_event(event)

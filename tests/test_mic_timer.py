@@ -205,7 +205,9 @@ class MicTimerRoutingTests(unittest.TestCase):
         worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 15)
         worker.send_announcement.assert_called_once_with((1,), 'Please finish up')
 
-    def test_controls_stay_editable_and_update_running_worker(self):
+    @patch('paltalk_automation.settings.save_timer_state')
+    @patch('paltalk_automation.settings.load_timer_state', return_value={})
+    def test_controls_stay_editable_and_update_running_worker(self, _load, _save):
         tab = MicTimerTab()
         tab.mic_timer_worker = MagicMock()
         tab.mic_message.setText('Please finish up')

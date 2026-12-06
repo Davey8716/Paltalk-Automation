@@ -83,3 +83,5 @@ On the **Mic Timer** tab, click **Start mic timer** to monitor the person shown 
 In **Timed chat posting**, enter a message, choose an interval, and click **Start posting** to post repeatedly to the visible room. This runs independently of mic monitoring. Changing the interval restarts the countdown; **Stop posting** stops future posts. The room must be visible and its chat entry empty. Posting errors appear in the section and the next interval will be tried normally.
 
 The mic time, post timer, and speaker restriction selections are saved in `%LOCALAPPDATA%\Paltalk_Automation\timer_state.json`. Both actions start stopped when the app opens and can be started or stopped from the system tray.
+
+Each chat message field has its own saved-message dropdown. Type a message and click **Save** to add it, then choose it from the dropdown to reuse it. Select a saved message and click **Delete** to remove it. Enter and Delete keyboard shortcuts remain available.

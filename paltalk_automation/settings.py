@@ -32,10 +32,11 @@ def load_timer_state():
     return data
 
 
-def save_timer_state(mic_time, post_interval, mic_restrict):
+def save_timer_state(mic_time, post_interval, mic_restrict, mic_messages, post_messages):
     APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
     TIMER_STATE_PATH.write_text(json.dumps({'mic_time': mic_time, 'post_interval': post_interval,
-                                            'mic_restrict': mic_restrict}, indent=2), encoding='utf-8')
+                                            'mic_restrict': mic_restrict, 'mic_messages': mic_messages,
+                                            'post_messages': post_messages}, indent=2, ensure_ascii=False), encoding='utf-8')
 
 
 def load_recent_rooms():

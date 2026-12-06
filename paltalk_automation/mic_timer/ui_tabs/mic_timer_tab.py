@@ -2,10 +2,11 @@
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
 from paltalk_automation.mic_timer.backend.timed_post_worker import TimedPostWorker
+from paltalk_automation.mic_timer.ui_tabs.message_dropdown import MessageDropdown
 from paltalk_automation import settings
 
 
@@ -60,14 +61,38 @@ class MicTimerTab(QWidget):
         room_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout.addWidget(room_section)
         layout.addSpacing(12)
+        subtitle = QLabel('Mic time actions')
+        subtitle.setObjectName('micTimeActionsTitle')
+        layout.addWidget(subtitle)
+        announcement = QHBoxLayout()
+        announcement.addWidget(QLabel('Chat message:'))
+        self.mic_message = MessageDropdown('Message to post when a speaker reaches the selected time')
+        announcement.addWidget(self.mic_message, 1)
+        self.mic_message_save = QPushButton('Save')
+        self.mic_message_delete = QPushButton('Delete')
+        announcement.addWidget(self.mic_message_save)
+        announcement.addWidget(self.mic_message_delete)
+        announcement.addWidget(QLabel('Mic time:'))
+        self.mic_time = QComboBox()
+        for seconds in (30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 3600):
+            label = f'{seconds} seconds' if seconds < 60 else f'{seconds // 60} minute' + ('s' if seconds != 60 else '')
+            self.mic_time.addItem(label, seconds)
+        announcement.addWidget(self.mic_time)
+        layout.addLayout(announcement)
+        self.mic_restrict = QCheckBox('Restrict the speaker at the mic time limit, then remove the restriction after 5 seconds')
+        layout.addWidget(self.mic_restrict)
+        layout.addSpacing(12)
         post_title = QLabel('Timed chat posting')
         post_title.setObjectName('micTimeActionsTitle')
         layout.addWidget(post_title)
         post_controls = QHBoxLayout()
         post_controls.addWidget(QLabel('Chat message:'))
-        self.post_message = QLineEdit()
-        self.post_message.setPlaceholderText('Message to post at each interval')
+        self.post_message = MessageDropdown('Message to post at each interval')
         post_controls.addWidget(self.post_message, 1)
+        self.post_message_save = QPushButton('Save')
+        self.post_message_delete = QPushButton('Delete')
+        post_controls.addWidget(self.post_message_save)
+        post_controls.addWidget(self.post_message_delete)
         post_controls.addWidget(QLabel('Post timer:'))
         self.post_interval = QComboBox()
         for seconds in (30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 3600):
@@ -84,26 +109,21 @@ class MicTimerTab(QWidget):
         self.post_status = QLabel('Start posting to begin the countdown.')
         self.post_status.setWordWrap(True)
         layout.addWidget(self.post_status)
-        layout.addSpacing(12)
-        subtitle = QLabel('Mic time actions')
-        subtitle.setObjectName('micTimeActionsTitle')
-        layout.addWidget(subtitle)
-        announcement = QHBoxLayout()
-        announcement.addWidget(QLabel('Chat message:'))
-        self.mic_message = QLineEdit()
-        self.mic_message.setPlaceholderText('Message to post when a speaker reaches the selected time')
-        announcement.addWidget(self.mic_message, 1)
-        announcement.addWidget(QLabel('Mic time:'))
-        self.mic_time = QComboBox()
-        for seconds in (30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 3600):
-            label = f'{seconds} seconds' if seconds < 60 else f'{seconds // 60} minute' + ('s' if seconds != 60 else '')
-            self.mic_time.addItem(label, seconds)
-        announcement.addWidget(self.mic_time)
-        layout.addLayout(announcement)
-        self.mic_restrict = QCheckBox('Restrict the speaker at the mic time limit, then remove the restriction after 5 seconds')
-        layout.addWidget(self.mic_restrict)
         layout.addStretch(1)
         self.restore_timer_settings()
+        for dropdown, save, delete in (
+            (self.mic_message, self.mic_message_save, self.mic_message_delete),
+            (self.post_message, self.post_message_save, self.post_message_delete),
+        ):
+            def update_buttons(*_, field=dropdown, save_button=save, delete_button=delete):
+                message = field.text().strip()
+                save_button.setEnabled(bool(message) and field.findText(message) < 0)
+                delete_button.setEnabled(field.findText(field.text()) >= 0)
+            save.clicked.connect(dropdown.save_current_message)
+            delete.clicked.connect(lambda _checked=False, field=dropdown: field.delete_message(field.findText(field.text())))
+            dropdown.textChanged.connect(update_buttons)
+            dropdown.messages_changed.connect(update_buttons)
+            update_buttons()
         self.mic_timer_start.clicked.connect(self.start_mic_timer)
         self.mic_timer_stop.clicked.connect(self.stop_mic_timer)
         self.mic_timer_clear.clicked.connect(self.clear_mic_timer_logs)
@@ -117,6 +137,8 @@ class MicTimerTab(QWidget):
         self.mic_time.currentIndexChanged.connect(self.save_timer_settings)
         self.mic_restrict.toggled.connect(self.save_timer_settings)
         self.post_message.textChanged.connect(self.update_post_start_enabled)
+        self.mic_message.messages_changed.connect(self.save_timer_settings)
+        self.post_message.messages_changed.connect(self.save_timer_settings)
 
     def update_post_start_enabled(self, *_):
         self.post_start.setEnabled(bool(self.post_message.text().strip()) and
@@ -133,13 +155,21 @@ class MicTimerTab(QWidget):
                         combo.setCurrentIndex(index)
             if type(state.get('mic_restrict')) is bool:
                 self.mic_restrict.setChecked(state['mic_restrict'])
+            for dropdown, key in ((self.mic_message, 'mic_messages'), (self.post_message, 'post_messages')):
+                messages = state.get(key, [])
+                if isinstance(messages, list):
+                    for message in messages:
+                        if isinstance(message, str) and message.strip() and dropdown.findText(message) < 0:
+                            dropdown.addItem(message)
+                    dropdown.setEditText('')
         except (OSError, ValueError, TypeError) as exc:
             self.mic_timer_status.setText(f'Could not load timer settings: {exc}')
 
     def save_timer_settings(self, *_):
         try:
             settings.save_timer_state(self.mic_time.currentData(), self.post_interval.currentData(),
-                                      self.mic_restrict.isChecked())
+                                      self.mic_restrict.isChecked(), self.mic_message.messages(),
+                                      self.post_message.messages())
         except (OSError, ValueError, TypeError) as exc:
             self.mic_timer_status.setText(f'Could not save timer settings: {exc}')
 

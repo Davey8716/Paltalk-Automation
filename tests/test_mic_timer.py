@@ -10,6 +10,9 @@ from paltalk_automation.mic_timer.backend.mic_timer import MicTimeTracker, talki
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
 from paltalk_automation.mic_timer.ui_tabs.mic_timer_tab import MicTimerTab
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QLabel
+from paltalk_automation.styles import APP_STYLE
 
 
 def line(text):
@@ -106,6 +109,25 @@ class MicTimerRoutingTests(unittest.TestCase):
         self.statuses = []
         self.worker.message.connect(self.statuses.append)
 
+    def test_room_section_stays_beneath_status_in_full_page_layout(self):
+        tab = MicTimerTab()
+        tab.setStyleSheet(APP_STYLE)
+        for index in range(2):
+            tab.layout().insertWidget(index, QLabel('Startup status'), alignment=Qt.AlignmentFlag.AlignRight)
+        tab.show()
+        for height in (550, 850):
+            tab.resize(1000, height)
+            self.app.processEvents()
+            room_label = next(label for label in tab.findChildren(QLabel) if label.text() == 'Room 1')
+            label_y = room_label.mapTo(tab, QPoint()).y()
+            log_y = tab.mic_timer_logs[0].mapTo(tab, QPoint()).y()
+            status_bottom = tab.mic_timer_status.y() + tab.mic_timer_status.height()
+            self.assertGreaterEqual(label_y, status_bottom)
+            self.assertLessEqual(label_y - status_bottom, 10)
+            self.assertGreaterEqual(log_y, label_y + room_label.height())
+            self.assertLessEqual(log_y - (label_y + room_label.height()), 6)
+        tab.close()
+
     def scan(self, room, speaker, now):
         self.worker.handle_scan({'room': [room], 'speaker': speaker}, now)
 
@@ -137,6 +159,14 @@ class MicTimerRoutingTests(unittest.TestCase):
         for room in range(4):
             MicTimerTab.log_mic_timer_room(self.window, (room,), 'speaker')
         self.window.mic_timer_status.setText.assert_called_once()
+
+    def test_progress_updates_replace_the_previous_count(self):
+        self.scan(1, 'oliver57', 0)
+        self.scan(1, 'oliver57', 5)
+        self.scan(1, 'oliver57', 20)
+        lines = self.window.mic_timer_logs[0].toPlainText().splitlines()
+        self.assertEqual(lines[-1], 'oliver57 — 20 seconds on mic.')
+        self.assertEqual(sum('seconds on mic.' in line for line in lines), 1)
 
 
 if __name__ == '__main__':

@@ -60,7 +60,7 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         self.mic_timer_tab = MicTimerTab(is_closing=lambda: self._closing_pending)
         tabs.addTab(self.mic_timer_tab, 'Mic Timer')
         self.admin_actions_tab = AdminActionsTab(is_closing=lambda: self._closing_pending)
-        tabs.addTab(self.admin_actions_tab, 'Admin Actions')
+        tabs.addTab(self.admin_actions_tab, 'Auto Moderation')
         self.windows_startup_status_labels = []
         for page in (self.room_opener_tab, self.admin_actions_tab, self.advert_blocker_tab, self.mic_timer_tab):
             if page in (self.advert_blocker_tab, self.mic_timer_tab):

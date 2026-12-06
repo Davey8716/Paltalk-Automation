@@ -2,7 +2,7 @@
 
 A Windows desktop app for opening rooms and cameras, blocking adverts, reviewing chat, and timing speakers in Paltalk.
 
-`main.py` is the main entry point. Application code lives in `paltalk_automation/`, with feature folders for room opening, camera opening, advert blocking, admin actions, and the mic timer. Each feature has `ui_tabs/` and `backend/` folders; shared window, startup and shutdown coordinators, settings, and styling remain at the package level. Shared tray and settings-menu UI components live in `paltalk_automation/ui_tabs/`.
+`main.py` is the main entry point. Application code lives in `paltalk_automation/`, with feature folders for room opening, camera opening, advert blocking, Auto Moderation, and the mic timer. Each feature has `ui_tabs/` and `backend/` folders; shared window, startup and shutdown coordinators, settings, and styling remain at the package level. Shared tray and settings-menu UI components live in `paltalk_automation/ui_tabs/`.
 
 ## Setup
 
@@ -69,9 +69,9 @@ After invoking a camera, the watcher waits one second before opening another. St
 
 The watcher waits a quarter of a second between scans. Each scan also takes time to read the visible list, so the actual interval varies. A camera that has already been attempted is not attempted again for at least two seconds.
 
-## Admin Actions
+## Auto Moderation
 
-Add banned phrases on the **Admin Actions** tab. Double-click a phrase or select it and click **Edit selected** to change it; select a phrase and click **Remove selected** to remove it and immediately save the list. Click **Save phrases** to keep additions and edits. The list is stored in `%LOCALAPPDATA%\Paltalk_Automation\admin_actions.json` and supports emoji. Empty and duplicate phrases are rejected.
+Add banned phrases on the **Auto Moderation** tab. Double-click a phrase or select it and click **Edit selected** to change it; select a phrase and click **Remove selected** to remove it and immediately save the list. Click **Save phrases** to keep additions and edits. The list is stored in `%LOCALAPPDATA%\Paltalk_Automation\admin_actions.json` and supports emoji. Empty and duplicate phrases are rejected.
 
 With a room displayed in Paltalk, click **Start reading chat** to show readable messages and their senders in the log, then **Stop reading chat** to stop. It includes currently loaded messages and follows the selected room. In **Review mode**, new messages containing a saved phrase, matched without regard to case, appear in the match log for inspection; no users are bounced. Existing messages are ignored for matching when reading starts or the selected room changes. Saved phrase changes apply while the reader is running. The selected room is identified by its UI ID because its name is not exposed by the inspected controls. Messages with an uncertain sender are omitted. The reader polls, so messages that appear and disappear between readings may be missed.
 

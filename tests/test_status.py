@@ -170,6 +170,8 @@ class PresenceUiTests(unittest.TestCase):
                 self.camera_start = QPushButton('Start')
                 self.camera_stop = QPushButton('Stop')
                 self.camera_stop.setEnabled(False)
+                from paltalk_automation.mic_timer.ui_tabs.mic_timer_tab import MicTimerTab
+                self.mic_timer_tab = MicTimerTab()
                 self.start_with_windows = QCheckBox()
                 self.start_in_tray = QCheckBox()
                 self.advert_blocker_tab = type('Adverts', (), {'advert_toggle': QCheckBox()})()
@@ -183,6 +185,28 @@ class PresenceUiTests(unittest.TestCase):
             window.setup_tray()
         menu = window.tray_icon.contextMenu()
         actions = {action.text(): action for action in menu.actions()}
+        posting = actions['Start timed posting']
+        self.assertFalse(posting.isEnabled())
+        self.assertFalse(window.mic_timer_tab.post_timer.isActive())
+        window.mic_timer_tab.post_message.setText('Hello')
+        self.assertTrue(posting.isEnabled())
+        posting.trigger()
+        self.assertTrue(window.mic_timer_tab.post_timer.isActive())
+        self.assertEqual(posting.text(), 'Stop timed posting')
+        posting.trigger()
+        self.assertFalse(window.mic_timer_tab.post_timer.isActive())
+        self.assertEqual(posting.text(), 'Start timed posting')
+        mic = actions['Start mic timer']
+        with patch('paltalk_automation.mic_timer.ui_tabs.mic_timer_tab.MicTimerWorker') as worker_class:
+            mic.trigger()
+            self.assertEqual(mic.text(), 'Stop mic timer')
+            mic.trigger()
+            worker_class.return_value.requestInterruption.assert_called_once()
+            self.assertFalse(mic.isEnabled())
+            window.mic_timer_tab.mic_timer_finished()
+            menu.aboutToShow.emit()
+            self.assertTrue(mic.isEnabled())
+            self.assertEqual(mic.text(), 'Start mic timer')
         actions['Mute / unmute current room'].trigger()
         worker = self.tab.status_worker
         self.assertIsNotNone(worker)

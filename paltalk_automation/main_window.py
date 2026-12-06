@@ -57,10 +57,10 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         self.status_tab.layout().setContentsMargins(0, 20, 0, 0)
         self.advert_blocker_tab.layout().insertWidget(2, self.status_tab)
         tabs.addTab(self.advert_blocker_tab, 'Paltalk Controls')
-        self.admin_actions_tab = AdminActionsTab(is_closing=lambda: self._closing_pending)
-        tabs.addTab(self.admin_actions_tab, 'Admin Actions')
         self.mic_timer_tab = MicTimerTab(is_closing=lambda: self._closing_pending)
         tabs.addTab(self.mic_timer_tab, 'Mic Timer')
+        self.admin_actions_tab = AdminActionsTab(is_closing=lambda: self._closing_pending)
+        tabs.addTab(self.admin_actions_tab, 'Admin Actions')
         self.windows_startup_status_labels = []
         for page in (self.room_opener_tab, self.admin_actions_tab, self.advert_blocker_tab, self.mic_timer_tab):
             if page in (self.advert_blocker_tab, self.mic_timer_tab):
@@ -81,7 +81,7 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
             app_state = settings.load_app_state()
             selected_tab = app_state.get('selected_tab', 'room_opener')
             tabs.setCurrentIndex({'room_opener': 0, 'camera_opener': 1, 'advert_blocker': 2,
-                                  'admin_actions': 3, 'timer': 4, 'status': 2}.get(selected_tab, 0))
+                                  'admin_actions': 4, 'timer': 3, 'status': 2}.get(selected_tab, 0))
             self.start_in_tray.setChecked(bool(app_state.get('start_in_tray', False)))
             self.update_tray_status(self.start_in_tray.isChecked())
             self.advert_blocker_tab.advert_toggle.setChecked(app_state.get('advert_overlay_enabled') is True)
@@ -112,7 +112,7 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
 
     def save_selected_tab(self, index):
         try:
-            settings.save_app_state({0: 'room_opener', 1: 'camera_opener', 2: 'advert_blocker', 3: 'admin_actions', 4: 'timer'}.get(index, 'room_opener'))
+            settings.save_app_state({0: 'room_opener', 1: 'camera_opener', 2: 'advert_blocker', 3: 'timer', 4: 'admin_actions'}.get(index, 'room_opener'))
         except OSError as exc:
             self.log.appendPlainText(f'Could not save app state: {exc}')
 

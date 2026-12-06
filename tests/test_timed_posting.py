@@ -1,6 +1,8 @@
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -10,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from paltalk_automation.mic_timer.backend.timed_post_worker import TimedPostWorker
 from paltalk_automation.mic_timer.ui_tabs.mic_timer_tab import MicTimerTab
+from paltalk_automation import settings
 
 
 class TimedPostingTests(unittest.TestCase):
@@ -18,6 +21,13 @@ class TimedPostingTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        folder = Path(self.temp.name)
+        for name, value in (('APP_DATA_DIR', folder), ('TIMER_STATE_PATH', folder / 'timer_state.json')):
+            patcher = patch.object(settings, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.tab = MicTimerTab()
 
     def tearDown(self):
@@ -25,9 +35,13 @@ class TimedPostingTests(unittest.TestCase):
         self.tab.close()
 
     def test_start_stop_and_interval_changes_are_independent(self):
+        self.assertFalse(self.tab.post_start.isEnabled())
+        self.tab.post_message.setText('   ')
+        self.assertFalse(self.tab.post_start.isEnabled())
         self.tab.start_timed_posting()
         self.assertFalse(self.tab.post_timer.isActive())
         self.tab.post_message.setText('Hello room')
+        self.assertTrue(self.tab.post_start.isEnabled())
         self.tab.start_timed_posting()
         self.assertTrue(self.tab.post_timer.isActive())
         self.assertEqual(self.tab.post_timer.interval(), 30000)
@@ -36,6 +50,8 @@ class TimedPostingTests(unittest.TestCase):
         self.assertEqual(self.tab.post_timer.interval(), 60000)
         self.tab.stop_timed_posting()
         self.assertFalse(self.tab.post_timer.isActive())
+        self.tab.post_message.clear()
+        self.assertFalse(self.tab.post_start.isEnabled())
 
     @patch('paltalk_automation.mic_timer.backend.timed_post_worker.subprocess.run')
     def test_worker_posts_current_message_and_reports_helper_failure(self, run):
@@ -70,6 +86,29 @@ class TimedPostingTests(unittest.TestCase):
         self.app.processEvents()
         self.tab.start_timed_posting()
         self.assertTrue(self.tab.post_stop.hasFocus())
+
+    def test_intervals_are_saved_and_restored_without_starting(self):
+        self.tab.mic_time.setCurrentIndex(3)
+        self.tab.post_interval.setCurrentIndex(2)
+        self.tab.post_message.setText('not saved')
+        other = MicTimerTab()
+        self.assertEqual(other.mic_time.currentData(), 180)
+        self.assertEqual(other.post_interval.currentData(), 120)
+        self.assertEqual(other.post_message.text(), '')
+        self.assertFalse(other.post_timer.isActive())
+        self.assertIsNone(other.mic_timer_worker)
+        other.close()
+
+    def test_invalid_state_uses_defaults_and_reports_bad_json(self):
+        settings.TIMER_STATE_PATH.write_text('{"mic_time": 999, "post_interval": true}', encoding='utf-8')
+        tab = MicTimerTab()
+        self.assertEqual(tab.mic_time.currentData(), 30)
+        self.assertEqual(tab.post_interval.currentData(), 30)
+        tab.close()
+        settings.TIMER_STATE_PATH.write_text('{', encoding='utf-8')
+        tab = MicTimerTab()
+        self.assertIn('Could not load', tab.mic_timer_status.text())
+        tab.close()
 
 
 if __name__ == '__main__':

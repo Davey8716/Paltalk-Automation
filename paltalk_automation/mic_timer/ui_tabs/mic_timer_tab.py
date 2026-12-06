@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEd
 
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
 from paltalk_automation.mic_timer.backend.timed_post_worker import TimedPostWorker
+from paltalk_automation import settings
 
 
 class MicTimerTab(QWidget):
@@ -75,6 +76,7 @@ class MicTimerTab(QWidget):
         post_controls.addWidget(self.post_interval)
         self.post_start = QPushButton('Start posting')
         self.post_stop = QPushButton('Stop posting')
+        self.post_start.setEnabled(False)
         self.post_stop.setEnabled(False)
         post_controls.addWidget(self.post_start)
         post_controls.addWidget(self.post_stop)
@@ -101,6 +103,7 @@ class MicTimerTab(QWidget):
         self.mic_restrict = QCheckBox('Restrict the speaker at the mic time limit, then remove the restriction after 5 seconds')
         layout.addWidget(self.mic_restrict)
         layout.addStretch(1)
+        self.restore_timer_settings()
         self.mic_timer_start.clicked.connect(self.start_mic_timer)
         self.mic_timer_stop.clicked.connect(self.stop_mic_timer)
         self.mic_timer_clear.clicked.connect(self.clear_mic_timer_logs)
@@ -110,6 +113,31 @@ class MicTimerTab(QWidget):
         self.post_start.clicked.connect(self.start_timed_posting)
         self.post_stop.clicked.connect(self.stop_timed_posting)
         self.post_interval.currentIndexChanged.connect(self.reset_post_interval)
+        self.post_interval.currentIndexChanged.connect(self.save_timer_settings)
+        self.mic_time.currentIndexChanged.connect(self.save_timer_settings)
+        self.post_message.textChanged.connect(self.update_post_start_enabled)
+
+    def update_post_start_enabled(self, *_):
+        self.post_start.setEnabled(bool(self.post_message.text().strip()) and
+                                   not self.post_timer.isActive() and not self.is_closing())
+
+    def restore_timer_settings(self):
+        try:
+            state = settings.load_timer_state()
+            for combo, key in ((self.mic_time, 'mic_time'), (self.post_interval, 'post_interval')):
+                value = state.get(key)
+                if type(value) is int:
+                    index = combo.findData(value)
+                    if index >= 0:
+                        combo.setCurrentIndex(index)
+        except (OSError, ValueError, TypeError) as exc:
+            self.mic_timer_status.setText(f'Could not load timer settings: {exc}')
+
+    def save_timer_settings(self, *_):
+        try:
+            settings.save_timer_state(self.mic_time.currentData(), self.post_interval.currentData())
+        except (OSError, ValueError, TypeError) as exc:
+            self.mic_timer_status.setText(f'Could not save timer settings: {exc}')
 
     def start_timed_posting(self):
         if not self.post_message.text().strip():
@@ -124,9 +152,9 @@ class MicTimerTab(QWidget):
 
     def stop_timed_posting(self):
         self.post_timer.stop()
-        self.post_start.setEnabled(not self.is_closing())
+        self.update_post_start_enabled()
         if self.post_stop.hasFocus():
-            self.post_start.setFocus()
+            (self.post_start if self.post_start.isEnabled() else self.post_message).setFocus()
         self.post_stop.setEnabled(False)
         self.post_status.setText('Timed posting stopped.')
 

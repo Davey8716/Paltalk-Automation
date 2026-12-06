@@ -13,12 +13,28 @@ CAMERA_SETTINGS_PATH = APP_DATA_DIR / "camera_names.json"
 ADMIN_SETTINGS_PATH = APP_DATA_DIR / "admin_actions.json"
 APP_STATE_PATH = APP_DATA_DIR / "app_state.json"
 RECENT_ROOMS_PATH = APP_DATA_DIR / "recently visited.json"
+TIMER_STATE_PATH = APP_DATA_DIR / "timer_state.json"
 
 
 def migrate_app_data():
     """Move existing settings to the renamed folder without replacing a folder."""
     if LEGACY_APP_DATA_DIR.is_dir() and not APP_DATA_DIR.exists():
         LEGACY_APP_DATA_DIR.rename(APP_DATA_DIR)
+
+
+def load_timer_state():
+    try:
+        data = json.loads(TIMER_STATE_PATH.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError('Timer state must be a JSON object.')
+    return data
+
+
+def save_timer_state(mic_time, post_interval):
+    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    TIMER_STATE_PATH.write_text(json.dumps({'mic_time': mic_time, 'post_interval': post_interval}, indent=2), encoding='utf-8')
 
 
 def load_recent_rooms():

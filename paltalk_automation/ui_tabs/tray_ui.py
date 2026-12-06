@@ -75,6 +75,32 @@ class TrayUi:
         camera_action.triggered.connect(toggle_camera_monitoring)
         menu.aboutToShow.connect(update_camera_action)
         update_camera_action()
+        for name, start, stop in (
+            ('mic timer', self.mic_timer_tab.mic_timer_start, self.mic_timer_tab.mic_timer_stop),
+            ('timed posting', self.mic_timer_tab.post_start, self.mic_timer_tab.post_stop),
+        ):
+            action = menu.addAction(f'Start {name}')
+
+            def sync_timer_action(action=action, name=name, start=start, stop=stop):
+                stopping = name == 'mic timer' and self.mic_timer_tab.mic_timer_worker is not None and not stop.isEnabled()
+                action.setText(f'{"Stop" if stop.isEnabled() or stopping else "Start"} {name}')
+                action.setEnabled(stop.isEnabled() or start.isEnabled())
+
+            def toggle_timer_action(checked=False, name=name, start=start, stop=stop, sync=sync_timer_action):
+                if stop.isEnabled():
+                    stop.click()
+                elif start.isEnabled():
+                    start.click()
+                    if name == 'timed posting' and start.isEnabled():
+                        self.tray_icon.showMessage('Timed chat posting', self.mic_timer_tab.post_status.text(),
+                                                   QSystemTrayIcon.MessageIcon.Warning)
+                sync()
+
+            action.triggered.connect(toggle_timer_action)
+            menu.aboutToShow.connect(sync_timer_action)
+            if name == 'timed posting':
+                self.mic_timer_tab.post_message.textChanged.connect(lambda _text, sync=sync_timer_action: sync())
+            sync_timer_action()
         startup_action = menu.addAction('Start with Windows')
         startup_action.setCheckable(True)
         def sync_startup_action():

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from paltalk_automation.status.automation import _bring_to_foreground
+from paltalk_automation.status.automation import PRESENCE_STATES, _bring_to_foreground
 
 
 class ForegroundTests(unittest.TestCase):
@@ -185,8 +185,30 @@ class PresenceUiTests(unittest.TestCase):
             window.setup_tray()
         menu = window.tray_icon.contextMenu()
         from PySide6.QtWidgets import QWidgetAction
-        sections = [action.defaultWidget().text() for action in menu.actions() if isinstance(action, QWidgetAction)]
-        self.assertEqual(sections, ['Presence', 'User controls', 'Room administration', 'Automation', 'Settings'])
+        sections = {}
+        current_section = None
+        for action in menu.actions():
+            if isinstance(action, QWidgetAction):
+                current_section = action.defaultWidget().text()
+                sections[current_section] = []
+            elif current_section and action.text() and action.text() != 'Quit':
+                sections[current_section].append(action.text())
+        self.assertEqual(list(sections), [
+            'Room Opener', 'Camera Opener', 'User Controls', 'Mic Timer',
+            'Room administration', 'Settings',
+        ])
+        self.assertEqual(sections['Room Opener'], ['Open rooms', 'Open rooms when Paltalk starts'])
+        self.assertEqual(sections['Camera Opener'], [
+            'Start camera monitoring', 'Start cameras when Paltalk starts', 'Portrait adjustment',
+        ])
+        self.assertEqual(sections['User Controls'], [
+            *PRESENCE_STATES, 'Clear status', 'Mute / unmute current room', 'Block adverts',
+        ])
+        self.assertEqual(sections['Mic Timer'], ['Start mic timer', 'Start timed posting'])
+        self.assertEqual(sections['Room administration'], [
+            'Show Admin Console', 'Clear mic queue', 'Clear chat history', 'Close room',
+        ])
+        self.assertEqual(sections['Settings'], ['Start with Windows', 'Start in tray'])
         actions = {action.text(): action for action in menu.actions()}
         with patch('paltalk_automation.ui_tabs.tray_ui.RoomAdminWorker') as admin_worker:
             actions['Clear mic queue'].trigger()

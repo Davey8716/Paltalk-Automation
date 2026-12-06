@@ -30,7 +30,7 @@ $python = "$env:LOCALAPPDATA\Programs\Python\Python314\python.exe"
 
 The executable is created in `dist`. Quit any running copy from the notification area before replacing it or pinning the new executable.
 
-The **Paltalk Controls** tab contains the presence and status message controls, a speaker toggle for the currently displayed room, and an opaque overlay for Paltalk's advert area. The room speaker toggle is also available in the tray menu; its current mute state is not shown. If Paltalk is hidden in its tray, the toggle reopens it and leaves it minimized. The overlay's on/off setting is remembered in `app_state.json`, and it continues while the app is in the tray. The overlay follows the original Paltalk Advert Overlay's window-relative layout and blocks clicks in the covered area. It starts off until enabled.
+The **User Controls** tab contains the presence and status message controls, a speaker toggle for the currently displayed room, and an opaque overlay for Paltalk's advert area. The room speaker toggle is also available in the tray menu; its current mute state is not shown. If Paltalk is hidden in its tray, the toggle reopens it and leaves it minimized. The overlay's on/off setting is remembered in `app_state.json`, and it continues while the app is in the tray. The overlay follows the original Paltalk Advert Overlay's window-relative layout and blocks clicks in the covered area. It starts off until enabled.
 
 The selected tab is restored on startup and stored in `%LOCALAPPDATA%\Paltalk_Automation\app_state.json`.
 

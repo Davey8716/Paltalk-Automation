@@ -14,6 +14,7 @@ from paltalk_automation import windows_startup
 from paltalk_automation.ui_tabs.settings_menu_ui import SettingsMenuUi
 from paltalk_automation.ui_tabs.tray_ui import TrayUi
 from paltalk_automation.status.tab import StatusTab
+from paltalk_automation.mic_timer.ui_tabs.mic_timer_tab import MicTimerTab
 
 
 class MenuWindow(SettingsMenuUi, QWidget):
@@ -21,6 +22,7 @@ class MenuWindow(SettingsMenuUi, QWidget):
         super().__init__()
         self.tabs = QTabWidget(self)
         self.status_tab = StatusTab(self)
+        self.mic_timer_tab = MicTimerTab()
         self.create_settings_menu(self.tabs)
 
 

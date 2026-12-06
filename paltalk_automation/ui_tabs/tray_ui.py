@@ -59,7 +59,41 @@ class TrayUi:
             menu.addAction(action)
 
         menu.addAction("Open Paltalk Automation", self.restore_from_tray)
-        add_heading('Presence')
+        def add_toggle(text, button):
+            action = menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(button.isChecked())
+            action.toggled.connect(button.setChecked)
+            button.toggled.connect(action.setChecked)
+
+        add_heading('Room Opener')
+        room_action = menu.addAction("Open rooms")
+        room_action.triggered.connect(self.start_button.click)
+        def update_room_action():
+            room_action.setText(self.start_button.text())
+            room_action.setEnabled(self.start_button.isEnabled())
+        menu.aboutToShow.connect(update_room_action)
+        add_toggle('Open rooms when Paltalk starts', self.auto_open_button)
+        add_heading('Camera Opener')
+        camera_action = menu.addAction('Start camera monitoring')
+        def update_camera_action():
+            if self.camera_stop.isEnabled():
+                camera_action.setText('Stop camera monitoring')
+                camera_action.setEnabled(True)
+            else:
+                camera_action.setText('Start camera monitoring')
+                camera_action.setEnabled(self.camera_start.isEnabled())
+        def toggle_camera_monitoring():
+            if self.camera_stop.isEnabled():
+                self.camera_stop.click()
+            elif self.camera_start.isEnabled():
+                self.camera_start.click()
+        camera_action.triggered.connect(toggle_camera_monitoring)
+        menu.aboutToShow.connect(update_camera_action)
+        update_camera_action()
+        add_toggle('Start cameras when Paltalk starts', self.camera_auto)
+        add_toggle('Portrait adjustment', self.camera_portrait_adjustment)
+        add_heading('User Controls')
         presence_group = QActionGroup(menu)
         presence_group.setExclusive(True)
         presence_actions = {}
@@ -70,7 +104,6 @@ class TrayUi:
             presence_actions[state] = action
             action.triggered.connect(lambda checked, value=state: self.status_tab.update_presence(value, from_tray=True))
 
-        add_heading('User controls')
         clear_status_action = menu.addAction('Clear status')
         clear_status_action.triggered.connect(lambda: self.status_tab.clear_status(from_tray=True))
         self.status_tab.busy_changed.connect(
@@ -92,39 +125,8 @@ class TrayUi:
         self.status_tab.tray_error.connect(lambda message: self.tray_icon.showMessage(
             'Paltalk controls', message, QSystemTrayIcon.MessageIcon.Warning))
         sync_presence(self.status_tab.current_presence)
-        add_heading('Room administration')
-        self.room_admin_worker = None
-        self.room_admin_actions = []
-        for label, command in (('Show Admin Console', 'show_console'),
-                               ('Clear mic queue', 'clear_queue'),
-                               ('Clear chat history', 'clear_history'),
-                               ('Close room', 'close_room')):
-            action = menu.addAction(label)
-            action.triggered.connect(lambda checked=False, cmd=command, title=label: self.start_room_admin(cmd, title))
-            self.room_admin_actions.append(action)
-        add_heading('Automation')
-        room_action = menu.addAction("Open rooms")
-        room_action.triggered.connect(self.start_button.click)
-        def update_room_action():
-            room_action.setText(self.start_button.text())
-            room_action.setEnabled(self.start_button.isEnabled())
-        menu.aboutToShow.connect(update_room_action)
-        camera_action = menu.addAction('Start camera monitoring')
-        def update_camera_action():
-            if self.camera_stop.isEnabled():
-                camera_action.setText('Stop camera monitoring')
-                camera_action.setEnabled(True)
-            else:
-                camera_action.setText('Start camera monitoring')
-                camera_action.setEnabled(self.camera_start.isEnabled())
-        def toggle_camera_monitoring():
-            if self.camera_stop.isEnabled():
-                self.camera_stop.click()
-            elif self.camera_start.isEnabled():
-                self.camera_start.click()
-        camera_action.triggered.connect(toggle_camera_monitoring)
-        menu.aboutToShow.connect(update_camera_action)
-        update_camera_action()
+        add_toggle('Block adverts', self.advert_blocker_tab.advert_toggle)
+        add_heading('Mic Timer')
         for name, start, stop in (
             ('mic timer', self.mic_timer_tab.mic_timer_start, self.mic_timer_tab.mic_timer_stop),
             ('timed posting', self.mic_timer_tab.post_start, self.mic_timer_tab.post_stop),
@@ -151,6 +153,16 @@ class TrayUi:
             if name == 'timed posting':
                 self.mic_timer_tab.post_message.textChanged.connect(lambda _text, sync=sync_timer_action: sync())
             sync_timer_action()
+        add_heading('Room administration')
+        self.room_admin_worker = None
+        self.room_admin_actions = []
+        for label, command in (('Show Admin Console', 'show_console'),
+                               ('Clear mic queue', 'clear_queue'),
+                               ('Clear chat history', 'clear_history'),
+                               ('Close room', 'close_room')):
+            action = menu.addAction(label)
+            action.triggered.connect(lambda checked=False, cmd=command, title=label: self.start_room_admin(cmd, title))
+            self.room_admin_actions.append(action)
         add_heading('Settings')
         startup_action = menu.addAction('Start with Windows')
         startup_action.setCheckable(True)
@@ -164,18 +176,7 @@ class TrayUi:
         self.start_with_windows.toggled.connect(lambda _: sync_startup_action())
         menu.aboutToShow.connect(sync_startup_action)
         sync_startup_action()
-        for text, button in (
-            ("Start in tray", self.start_in_tray),
-            ("Block adverts", self.advert_blocker_tab.advert_toggle),
-            ("Open rooms when Paltalk starts", self.auto_open_button),
-            ("Start cameras when Paltalk starts", self.camera_auto),
-            ("Portrait adjustment", self.camera_portrait_adjustment),
-        ):
-            action = menu.addAction(text)
-            action.setCheckable(True)
-            action.setChecked(button.isChecked())
-            action.toggled.connect(button.setChecked)
-            button.toggled.connect(action.setChecked)
+        add_toggle('Start in tray', self.start_in_tray)
         menu.addSeparator()
         menu.addAction("Quit", self.quit_application)
         self.tray_icon.setContextMenu(menu)

@@ -19,7 +19,6 @@ class MicTimeTracker:
         self.rooms = {}
         self.room = None
         self.candidate = None
-        self.candidate_since = None
         self.last_sample = None
         self.last_report = None
 
@@ -44,7 +43,6 @@ class MicTimeTracker:
         key = name.casefold()
         if self.candidate != key:
             self.candidate = key
-            self.candidate_since = now
             self.last_sample = None
             return messages
         previous_key = (state['name'] or '').casefold()
@@ -58,9 +56,9 @@ class MicTimeTracker:
             self.last_report = None
             if name:
                 messages.append(f'Mic timer: {name} started talking.')
-            self.last_sample = self.candidate_since
+            self.last_sample = now
         elif self.last_sample is None:
-            self.last_sample = self.candidate_since
+            self.last_sample = now
             if name and state['elapsed']:
                 messages.append(f"Mic timer: resumed {state['name']} at approximately {int(state['elapsed'])} seconds.")
         if state['name']:

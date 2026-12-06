@@ -54,6 +54,15 @@ class TalkingNowTests(unittest.TestCase):
 
 
 class MicTimeTrackerTests(unittest.TestCase):
+    def test_timer_starts_when_speaker_is_confirmed(self):
+        tracker = MicTimeTracker()
+        tracker.observe((1,), 'Alice', 0)
+        messages = tracker.observe((1,), 'Alice', 5)
+        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 0)
+        self.assertTrue(any('0 seconds on mic' in message for message in messages))
+        tracker.observe((1,), 'Alice', 12)
+        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 7)
+
     def test_progress_messages_are_at_least_15_seconds_apart(self):
         tracker = MicTimeTracker()
         tracker.observe((1,), 'oliver57', 0)
@@ -73,7 +82,7 @@ class MicTimeTrackerTests(unittest.TestCase):
         tracker.observe((1,), 'oliver57', 100)
         messages = tracker.observe((1,), 'oliver57', 105)
         self.assertTrue(any('resumed oliver57' in message for message in messages))
-        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 15)
+        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 5)
 
     def test_different_speaker_on_return_starts_fresh(self):
         tracker = MicTimeTracker()
@@ -83,15 +92,18 @@ class MicTimeTrackerTests(unittest.TestCase):
         tracker.observe((1,), 'someone else', 20)
         messages = tracker.observe((1,), 'someone else', 25)
         self.assertTrue(any('oliver57 finished' in message for message in messages))
-        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 5)
+        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 0)
 
     def test_unreadable_interval_is_not_counted(self):
         tracker = MicTimeTracker()
         tracker.observe((1,), 'oliver57', 0)
         tracker.observe((1,), 'oliver57', 5)
+        tracker.observe((1,), 'oliver57', 10)
         tracker.pause()
         tracker.observe((1,), 'oliver57', 100)
         tracker.observe((1,), 'oliver57', 105)
+        self.assertEqual(tracker.rooms[(1,)]['elapsed'], 5)
+        tracker.observe((1,), 'oliver57', 110)
         self.assertEqual(tracker.rooms[(1,)]['elapsed'], 10)
 
 
@@ -138,6 +150,7 @@ class MicTimerRoutingTests(unittest.TestCase):
         self.scan(1, 'oliver57', 5)
         self.assertIn('oliver57 started', self.window.mic_timer_logs[0].toPlainText())
         self.assertIn('Monitoring:', self.statuses[-1])
+        self.scan(1, 'oliver57', 8)
         self.scan(2, 'andrew', 10)
         self.scan(2, 'andrew', 15)
         self.assertIn('paused oliver57', self.window.mic_timer_logs[0].toPlainText())
@@ -155,13 +168,16 @@ class MicTimerRoutingTests(unittest.TestCase):
         scan(1, 'Alice', 5)
         worker.send_announcement.assert_not_called()
         scan(1, 'Alice', 11)
+        worker.send_announcement.assert_not_called()
         scan(1, 'Alice', 20)
         worker.send_announcement.assert_called_once_with((1,), 'Time is up')
         scan(1, 'Bob', 21)
         scan(1, 'Bob', 32)
+        scan(1, 'Bob', 42)
         self.assertEqual(worker.send_announcement.call_count, 2)
-        scan(2, 'Bob', 33)
-        scan(2, 'Bob', 44)
+        scan(2, 'Bob', 43)
+        scan(2, 'Bob', 54)
+        scan(2, 'Bob', 64)
         self.assertEqual(worker.send_announcement.call_count, 3)
 
     def test_announcement_settings_can_change_during_monitoring(self):
@@ -170,7 +186,7 @@ class MicTimerRoutingTests(unittest.TestCase):
         worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 0)
         worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 5)
         worker.set_announcement('  Please finish up  ', 10)
-        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 10)
+        worker.handle_scan({'room': [1], 'speaker': 'Alice'}, 15)
         worker.send_announcement.assert_called_once_with((1,), 'Please finish up')
 
     def test_controls_stay_editable_and_update_running_worker(self):
@@ -192,6 +208,7 @@ class MicTimerRoutingTests(unittest.TestCase):
         worker.restrict_speaker.assert_called_once_with((1,), 'Alice')
         worker.handle_scan({'room': [1], 'speaker': 'Bob'}, 21)
         worker.handle_scan({'room': [1], 'speaker': 'Bob'}, 32)
+        worker.handle_scan({'room': [1], 'speaker': 'Bob'}, 42)
         self.assertEqual(worker.restrict_speaker.call_count, 2)
 
     def test_failed_announcement_is_logged_and_not_retried(self):
@@ -224,7 +241,7 @@ class MicTimerRoutingTests(unittest.TestCase):
         self.scan(1, 'oliver57', 5)
         self.scan(1, 'oliver57', 20)
         lines = self.window.mic_timer_logs[0].toPlainText().splitlines()
-        self.assertEqual(lines[-1], 'oliver57 — 20 seconds on mic.')
+        self.assertEqual(lines[-1], 'oliver57 — 15 seconds on mic.')
         self.assertEqual(sum('seconds on mic.' in line for line in lines), 1)
 
 

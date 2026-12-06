@@ -28,6 +28,7 @@ APP_STYLE = """
         background: #11151c; color: white; border: 1px solid #4b5568;
         border-radius: 5px; padding: 8px;
     }
+    QLabel#micTimeActionsTitle { font-size: 15px; color: white; }
     QLabel#roomDragHandle { padding: 6px; border-radius: 5px; }
     QLabel#roomDragHandle[dragHighlight="true"] { background: #168ac5; color: white; }
     QLineEdit, QDoubleSpinBox, QPlainTextEdit {

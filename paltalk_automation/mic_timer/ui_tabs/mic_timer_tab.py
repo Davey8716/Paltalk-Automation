@@ -116,8 +116,10 @@ class MicTimerTab(QWidget):
             self.post_status.setText('Enter a message before starting.')
             return
         self.post_timer.start(self.post_interval.currentData() * 1000)
-        self.post_start.setEnabled(False)
         self.post_stop.setEnabled(True)
+        if self.post_start.hasFocus():
+            self.post_stop.setFocus()
+        self.post_start.setEnabled(False)
         self.post_status.setText('Waiting for the first interval.')
 
     def stop_timed_posting(self):

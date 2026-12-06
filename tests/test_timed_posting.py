@@ -63,6 +63,14 @@ class TimedPostingTests(unittest.TestCase):
         self.tab.stop_timed_posting()
         self.assertTrue(self.tab.post_start.hasFocus())
 
+    def test_start_keeps_focus_in_posting_controls(self):
+        self.tab.show()
+        self.tab.post_message.setText('Hello room')
+        self.tab.post_start.setFocus()
+        self.app.processEvents()
+        self.tab.start_timed_posting()
+        self.assertTrue(self.tab.post_stop.hasFocus())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -105,7 +105,7 @@ class WindowsStartupTests(unittest.TestCase):
              patch('paltalk_automation.ui_tabs.settings_menu_ui.QMessageBox.warning'):
             window = Window()
             window.setup_tray()
-            action = next(a for a in window.tray_icon.contextMenu().actions() if a.text() == 'Start with Windows')
+            action = next(a for a in window.tray_menu.actions() if a.text() == 'Start with Windows')
             action.trigger()
             self.assertTrue(window.start_with_windows.isChecked())
             self.assertTrue(action.isChecked())
@@ -136,7 +136,7 @@ class WindowsStartupTests(unittest.TestCase):
              patch('paltalk_automation.ui_tabs.tray_ui.QSystemTrayIcon.isSystemTrayAvailable', return_value=True):
             window = Window()
             window.setup_tray()
-            action = next(a for a in window.tray_icon.contextMenu().actions() if a.text() == 'Block adverts')
+            action = next(a for a in window.tray_menu.actions() if a.text() == 'Block adverts')
             self.assertTrue(action.isChecked())
             action.trigger()
             self.assertFalse(window.advert_blocker_tab.advert_toggle.isChecked())
@@ -166,7 +166,7 @@ class WindowsStartupTests(unittest.TestCase):
             window.camera_start.isEnabled.return_value = True
             window.camera_stop.isEnabled.return_value = False
             window.setup_tray()
-            menu = window.tray_icon.contextMenu()
+            menu = window.tray_menu
             action = next(a for a in menu.actions() if a.text() == 'Start camera monitoring')
             action.trigger()
             window.camera_start.click.assert_called_once()
@@ -179,6 +179,11 @@ class WindowsStartupTests(unittest.TestCase):
             window.camera_stop.isEnabled.return_value = False
             menu.aboutToShow.emit()
             self.assertFalse(action.isEnabled())
+            window.tray_activated(window.tray_icon.ActivationReason.Context)
+            self.assertTrue(menu.isVisible())
+            self.assertFalse(action.isEnabled())
+            window.tray_activated(window.tray_icon.ActivationReason.Context)
+            self.assertFalse(menu.isVisible())
             window.tray_icon.hide()
             window.close()
         with patch.object(windows_startup, 'startup_enabled', return_value=False), \

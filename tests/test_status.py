@@ -183,7 +183,7 @@ class PresenceUiTests(unittest.TestCase):
         self.addCleanup(window.close)
         with patch.object(QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True):
             window.setup_tray()
-        menu = window.tray_icon.contextMenu()
+        menu = window.tray_menu
         from PySide6.QtWidgets import QWidgetAction
         sections = {}
         current_section = None
@@ -269,6 +269,31 @@ class PresenceUiTests(unittest.TestCase):
         self.assertFalse(actions['Away'].isChecked())
         self.assertTrue(self.tab.presence_buttons['Online'].isChecked())
         window.tray_icon.hide()
+
+    def test_tray_menu_keeps_controls_open_and_dismisses_normally(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from paltalk_automation.ui_tabs.tray_ui import TrayMenu
+
+        menu = TrayMenu()
+        self.addCleanup(menu.close)
+        action = menu.addAction('Toggle')
+        action.setCheckable(True)
+        action.setProperty('keepTrayOpen', True)
+        menu.popup(QPoint(100, 100))
+        self.app.processEvents()
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+        self.assertTrue(action.isChecked())
+        self.assertTrue(menu.isVisible())
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+        self.assertFalse(action.isChecked())
+        self.assertTrue(menu.isVisible())
+        menu.setActiveAction(action)
+        QTest.keyClick(menu, Qt.Key.Key_Space)
+        self.assertTrue(action.isChecked())
+        self.assertTrue(menu.isVisible())
+        QTest.keyClick(menu, Qt.Key.Key_Escape)
+        self.assertFalse(menu.isVisible())
 
     def test_automation_invokes_each_named_paltalk_action(self):
         from types import SimpleNamespace

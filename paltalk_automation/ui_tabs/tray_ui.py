@@ -1,13 +1,16 @@
 """System tray interface and actions."""
 
 from pathlib import Path
+import ctypes
+from ctypes import wintypes
+import sys
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 import json
 import subprocess
 from paltalk_automation.helper_process import PROJECT_ROOT, helper_command
-from PySide6.QtGui import QActionGroup, QIcon
-from PySide6.QtWidgets import QLabel, QMenu, QStyle, QSystemTrayIcon, QWidgetAction
+from PySide6.QtGui import QActionGroup, QCursor, QIcon
+from PySide6.QtWidgets import QApplication, QLabel, QMenu, QStyle, QSystemTrayIcon, QWidgetAction
 from paltalk_automation.status.automation import PRESENCE_STATES
 
 
@@ -36,6 +39,86 @@ class RoomAdminWorker(QThread):
                 self.result.emit(f'{self.label}: action sent to Paltalk.', True)
 
 
+class TrayMenu(QMenu):
+    """Keep the menu open when a tray control is activated."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        self._mouse_hook = None
+        self._mouse_callback = None
+        self._user32 = None
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._install_mouse_hook()
+
+    def hideEvent(self, event):
+        self._remove_mouse_hook()
+        super().hideEvent(event)
+
+    def _install_mouse_hook(self):
+        if sys.platform != 'win32' or self._mouse_hook:
+            return
+
+        class MouseData(ctypes.Structure):
+            _fields_ = [('pt', wintypes.POINT), ('mouseData', wintypes.DWORD),
+                        ('flags', wintypes.DWORD), ('time', wintypes.DWORD),
+                        ('extraInfo', ctypes.c_size_t)]
+
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, callback_type, wintypes.HINSTANCE, wintypes.DWORD]
+        user32.SetWindowsHookExW.restype = wintypes.HANDLE
+        user32.CallNextHookEx.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+        user32.CallNextHookEx.restype = ctypes.c_ssize_t
+        user32.UnhookWindowsHookEx.argtypes = [wintypes.HANDLE]
+        user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+
+        def on_mouse(code, message, data_ptr):
+            if code >= 0 and message == 0x0201:  # WM_LBUTTONDOWN
+                data = ctypes.cast(data_ptr, ctypes.POINTER(MouseData)).contents
+                if not data.flags & 0x03:  # Ignore Windows-injected input from automation.
+                    rect = wintypes.RECT()
+                    if user32.GetWindowRect(int(self.winId()), ctypes.byref(rect)) and not (
+                            rect.left <= data.pt.x < rect.right and rect.top <= data.pt.y < rect.bottom):
+                        QTimer.singleShot(0, self.hide)
+            return user32.CallNextHookEx(self._mouse_hook, code, message, data_ptr)
+
+        self._user32 = user32
+        self._mouse_callback = callback_type(on_mouse)
+        self._mouse_hook = user32.SetWindowsHookExW(14, self._mouse_callback, None, 0)  # WH_MOUSE_LL
+        if not self._mouse_hook:
+            self._mouse_callback = None
+
+    def _remove_mouse_hook(self):
+        if self._mouse_hook:
+            self._user32.UnhookWindowsHookEx(self._mouse_hook)
+            self._mouse_hook = None
+        self._mouse_callback = None
+
+    def mouseReleaseEvent(self, event):
+        action = self.actionAt(event.position().toPoint())
+        if (event.button() == Qt.MouseButton.LeftButton and action is not None
+                and action.isEnabled() and not action.isSeparator()
+                and not isinstance(action, QWidgetAction) and action.property('keepTrayOpen')):
+            action.trigger()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        action = self.activeAction()
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+                and action is not None and action.isEnabled() and action.property('keepTrayOpen')):
+            action.trigger()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class TrayUi:
     def setup_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -47,7 +130,8 @@ class TrayUi:
         self.setWindowIcon(icon)
         self.tray_icon = QSystemTrayIcon(icon, self)
         self.tray_icon.setToolTip("Paltalk Automation")
-        menu = QMenu(self)
+        menu = self.tray_menu = TrayMenu(self)
+        QApplication.instance().aboutToQuit.connect(menu.hide)
         def add_heading(text):
             heading = QLabel(text)
             heading.setObjectName('traySectionHeading')
@@ -73,6 +157,7 @@ class TrayUi:
             room_action.setText(self.start_button.text())
             room_action.setEnabled(self.start_button.isEnabled())
         menu.aboutToShow.connect(update_room_action)
+        room_action.triggered.connect(update_room_action)
         add_toggle('Open rooms when Paltalk starts', self.auto_open_button)
         add_heading('Camera Opener')
         camera_action = menu.addAction('Start camera monitoring')
@@ -89,6 +174,7 @@ class TrayUi:
             elif self.camera_start.isEnabled():
                 self.camera_start.click()
         camera_action.triggered.connect(toggle_camera_monitoring)
+        camera_action.triggered.connect(update_camera_action)
         menu.aboutToShow.connect(update_camera_action)
         update_camera_action()
         add_toggle('Start cameras when Paltalk starts', self.camera_auto)
@@ -177,9 +263,11 @@ class TrayUi:
         menu.aboutToShow.connect(sync_startup_action)
         sync_startup_action()
         add_toggle('Start in tray', self.start_in_tray)
+        for action in menu.actions():
+            if action.text() != 'Open Paltalk Automation':
+                action.setProperty('keepTrayOpen', True)
         menu.addSeparator()
         menu.addAction("Quit", self.quit_application)
-        self.tray_icon.setContextMenu(menu)
         self.tray_icon.activated.connect(self.tray_activated)
         self.tray_icon.show()
 
@@ -203,13 +291,33 @@ class TrayUi:
             action.setEnabled(not getattr(self, '_closing_pending', False))
 
     def restore_from_tray(self):
+        if getattr(self, 'tray_menu', None) is not None:
+            self.tray_menu.hide()
         self.showNormal()
         self.raise_()
         self.activateWindow()
 
 
     def tray_activated(self, reason):
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+        if reason == QSystemTrayIcon.ActivationReason.Context:
+            menu = self.tray_menu
+            if menu.isVisible():
+                menu.hide()
+                return
+            menu.aboutToShow.emit()
+            menu.ensurePolished()
+            menu.adjustSize()
+            position = QCursor.pos()
+            screen = QApplication.screenAt(position) or QApplication.primaryScreen()
+            if screen:
+                available = screen.availableGeometry()
+                position.setX(max(available.left(), min(position.x(), available.right() - menu.width() + 1)))
+                position.setY(max(available.top(), min(position.y() - menu.height(), available.bottom() - menu.height() + 1)))
+            menu.move(position)
+            menu.show()
+            menu.raise_()
+            menu.activateWindow()
+        elif reason == QSystemTrayIcon.ActivationReason.Trigger:
             if self.isVisible() and not self.isMinimized() and self.foreground_tracker.is_foreground(self):
                 self.hide()
             else:
@@ -217,6 +325,8 @@ class TrayUi:
 
 
     def quit_application(self):
+        if getattr(self, 'tray_menu', None) is not None:
+            self.tray_menu.hide()
         self._quitting = True
         self.close()
 

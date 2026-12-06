@@ -32,6 +32,29 @@ class SettingsFolderTests(unittest.TestCase):
             MainWindow.open_settings_folder(None)
         warning.assert_called_once()
 
+    def test_existing_data_folder_is_moved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old = Path(temp) / 'PaltalkRoomOpener'
+            new = Path(temp) / 'Paltalk_Automation'
+            old.mkdir()
+            (old / 'room_names.json').write_text('{"rooms": []}', encoding='utf-8')
+            with patch.object(settings, 'LEGACY_APP_DATA_DIR', old), patch.object(settings, 'APP_DATA_DIR', new):
+                settings.migrate_app_data()
+                settings.migrate_app_data()
+            self.assertFalse(old.exists())
+            self.assertEqual((new / 'room_names.json').read_text(encoding='utf-8'), '{"rooms": []}')
+
+    def test_migration_does_not_overwrite_existing_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old = Path(temp) / 'old'
+            new = Path(temp) / 'new'
+            old.mkdir()
+            new.mkdir()
+            with patch.object(settings, 'LEGACY_APP_DATA_DIR', old), patch.object(settings, 'APP_DATA_DIR', new):
+                settings.migrate_app_data()
+            self.assertTrue(old.is_dir())
+            self.assertTrue(new.is_dir())
+
 
 if __name__ == '__main__':
     unittest.main()

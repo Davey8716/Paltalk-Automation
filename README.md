@@ -32,7 +32,7 @@ The executable is created in `dist`. Quit any running copy from the notification
 
 The **Paltalk Controls** tab contains the presence and status message controls, a speaker toggle for the currently displayed room, and an opaque overlay for Paltalk's advert area. The room speaker toggle is also available in the tray menu; its current mute state is not shown. If Paltalk is hidden in its tray, the toggle reopens it and leaves it minimized. The overlay's on/off setting is remembered in `app_state.json`, and it continues while the app is in the tray. The overlay follows the original Paltalk Advert Overlay's window-relative layout and blocks clicks in the covered area. It starts off until enabled.
 
-The selected tab is restored on startup and stored in `%LOCALAPPDATA%\PaltalkRoomOpener\app_state.json`.
+The selected tab is restored on startup and stored in `%LOCALAPPDATA%\Paltalk_Automation\app_state.json`.
 
 ## Use
 
@@ -53,11 +53,11 @@ Use the **Open** or **Close** button beside a room name to manage that room on i
 
 The delay between rooms is at least five seconds to give rooms time to load. Previously saved delays below five seconds are raised to five seconds.
 
-Room names and the delay are stored in `%LOCALAPPDATA%\PaltalkRoomOpener\room_names.json` (under the current user's profile). Before opening rooms, the app opens Paltalk's room browser and selects My Rooms. It searches for exactly named UI Automation buttons and invokes a matching button only when it is onscreen and has positive width. A successful invocation means the button was invoked; it does not independently verify that the room joined. If a room is not found, the app logs the failure and continues with the next room. Paltalk's layout and permissions may affect which tiles are visible.
+Room names and the delay are stored in `%LOCALAPPDATA%\Paltalk_Automation\room_names.json` (under the current user's profile). Before opening rooms, the app opens Paltalk's room browser and selects My Rooms. It searches for exactly named UI Automation buttons and invokes a matching button only when it is onscreen and has positive width. A successful invocation means the button was invoked; it does not independently verify that the room joined. If a room is not found, the app logs the failure and continues with the next room. Paltalk's layout and permissions may affect which tiles are visible.
 
 ## Camera Opener
 
-Enter up to 200 exact usernames on the Camera Opener tab and add them to the list. Double-click an entry to edit it. Additions, edits and removals are saved and take effect during monitoring; newly added names are checked on the next scan. Start monitoring manually, or enable **Start when Paltalk starts**. A green dot marks a live camera detected in the visible room during monitoring; an unmarked name may simply be outside the visible scan. Enable **Prompt to add manually opened cameras** to be asked whether to add a newly opened camera username while monitoring. The visible room list must remain readable; cameras already open when monitoring or the option starts are not prompted. Monitoring can start with an empty list when this option is enabled. Camera settings are stored separately in `%LOCALAPPDATA%\PaltalkRoomOpener\camera_names.json`.
+Enter up to 200 exact usernames on the Camera Opener tab and add them to the list. Double-click an entry to edit it. Additions, edits and removals are saved and take effect during monitoring; newly added names are checked on the next scan. Start monitoring manually, or enable **Start when Paltalk starts**. A green dot marks a live camera detected in the visible room during monitoring; an unmarked name may simply be outside the visible scan. Enable **Prompt to add manually opened cameras** to be asked whether to add a newly opened camera username while monitoring. The visible room list must remain readable; cameras already open when monitoring or the option starts are not prompted. Monitoring can start with an empty list when this option is enabled. Camera settings are stored separately in `%LOCALAPPDATA%\Paltalk_Automation\camera_names.json`.
 
 **Portrait adjustment** controls whether monitoring may move Paltalk to reveal camera buttons clipped on a portrait display. It is on by default, is saved with the camera settings, and can be changed while monitoring.
 
@@ -71,7 +71,7 @@ The watcher waits a quarter of a second between scans. Each scan also takes time
 
 ## Admin Actions
 
-Add banned phrases on the **Admin Actions** tab. Double-click a phrase or select it and click **Edit selected** to change it; select a phrase and click **Remove selected** to remove it and immediately save the list. Click **Save phrases** to keep additions and edits. The list is stored in `%LOCALAPPDATA%\PaltalkRoomOpener\admin_actions.json` and supports emoji. Empty and duplicate phrases are rejected.
+Add banned phrases on the **Admin Actions** tab. Double-click a phrase or select it and click **Edit selected** to change it; select a phrase and click **Remove selected** to remove it and immediately save the list. Click **Save phrases** to keep additions and edits. The list is stored in `%LOCALAPPDATA%\Paltalk_Automation\admin_actions.json` and supports emoji. Empty and duplicate phrases are rejected.
 
 With a room displayed in Paltalk, click **Start reading chat** to show readable messages and their senders in the log, then **Stop reading chat** to stop. It includes currently loaded messages and follows the selected room. In **Review mode**, new messages containing a saved phrase, matched without regard to case, appear in the match log for inspection; no users are bounced. Existing messages are ignored for matching when reading starts or the selected room changes. Saved phrase changes apply while the reader is running. The selected room is identified by its UI ID because its name is not exposed by the inspected controls. Messages with an uncertain sender are omitted. The reader polls, so messages that appear and disappear between readings may be missed.
 

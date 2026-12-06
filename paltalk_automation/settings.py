@@ -5,12 +5,20 @@ import os
 from pathlib import Path
 
 
-APP_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "PaltalkRoomOpener"
+LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+LEGACY_APP_DATA_DIR = LOCAL_APP_DATA / "PaltalkRoomOpener"
+APP_DATA_DIR = LOCAL_APP_DATA / "Paltalk_Automation"
 SETTINGS_PATH = APP_DATA_DIR / "room_names.json"
 CAMERA_SETTINGS_PATH = APP_DATA_DIR / "camera_names.json"
 ADMIN_SETTINGS_PATH = APP_DATA_DIR / "admin_actions.json"
 APP_STATE_PATH = APP_DATA_DIR / "app_state.json"
 RECENT_ROOMS_PATH = APP_DATA_DIR / "recently visited.json"
+
+
+def migrate_app_data():
+    """Move existing settings to the renamed folder without replacing a folder."""
+    if LEGACY_APP_DATA_DIR.is_dir() and not APP_DATA_DIR.exists():
+        LEGACY_APP_DATA_DIR.rename(APP_DATA_DIR)
 
 
 def load_recent_rooms():

@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QApplication
 
 from paltalk_automation.main_window import MainWindow
 from paltalk_automation.single_instance import SingleInstance
+from paltalk_automation import settings
 
 
 def main():
@@ -29,6 +30,7 @@ def main():
         app = QApplication(sys.argv)
         if instance.already_running:
             return 0
+        settings.migrate_app_data()
         window = MainWindow()
         if not window.start_in_tray.isChecked() or window.tray_icon is None:
             window.show()

@@ -149,7 +149,7 @@ class MicTimerRoutingTests(unittest.TestCase):
             room_label = next(label for label in tab.findChildren(QLabel) if label.text() == 'Room 1')
             label_y = room_label.mapTo(tab, QPoint()).y()
             log_y = tab.mic_timer_logs[0].mapTo(tab, QPoint()).y()
-            status_bottom = tab.mic_timer_status.y() + tab.mic_timer_status.height()
+            status_bottom = tab.mic_timer_status.mapTo(tab, QPoint()).y() + tab.mic_timer_status.height()
             self.assertGreaterEqual(label_y, status_bottom)
             self.assertLessEqual(label_y - status_bottom, 10)
             self.assertGreaterEqual(log_y, label_y + room_label.height())

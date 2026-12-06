@@ -79,3 +79,5 @@ With a room displayed in Paltalk, click **Start reading chat** to show readable 
 ## Mic Timer
 
 On the **Mic Timer** tab, click **Start mic timer** to monitor the person shown in Talking Now. Keep the room member list visible and unobscured. Activity is displayed in up to three room logs; use **Stop mic timer** to stop monitoring and **Clear logs** to clear the displayed entries.
+
+In **Timed chat posting**, enter a message, choose an interval, and click **Start posting** to post repeatedly to the visible room. This runs independently of mic monitoring. Changing the interval restarts the countdown; **Stop posting** stops future posts. The room must be visible and its chat entry empty. Posting errors appear in the section and the next interval will be tried normally.

@@ -175,10 +175,10 @@ def send_room_message(room_id, message):
             continue
         lists = window.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
             a.AutomationElement.ClassNameProperty, 'ui::rooms::member_list::RoomMemberListWidget'))
-        if any(not item.Current.IsOffscreen and list(item.GetRuntimeId()) == list(room_id) for item in lists):
+        if any(not item.Current.IsOffscreen and (room_id is None or list(item.GetRuntimeId()) == list(room_id)) for item in lists):
             matches.append(window)
     if len(matches) != 1:
-        raise RuntimeError('The timed room is no longer visible; message was not sent.')
+        raise RuntimeError('Could not identify one visible room; message was not sent.')
     window = matches[0]
     lists = [item for item in window.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
         a.AutomationElement.ClassNameProperty, 'ui::rooms::member_list::RoomMemberListWidget'))
@@ -346,6 +346,11 @@ def main():
         if len(sys.argv) > 1 and sys.argv[1] == 'send':
             payload = json.load(sys.stdin)
             send_room_message(payload['room'], payload['message'])
+            print(json.dumps({'sent': True}))
+            return
+        if len(sys.argv) > 1 and sys.argv[1] == 'send_visible':
+            payload = json.load(sys.stdin)
+            send_room_message(None, payload['message'])
             print(json.dumps({'sent': True}))
             return
         print(json.dumps(scan(), ensure_ascii=True))

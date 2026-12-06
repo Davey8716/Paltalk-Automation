@@ -13,6 +13,7 @@ class ShutdownCoordinator:
         return (
             (window.status_tab.status_worker, False),
             (window.mic_timer_tab.mic_timer_worker, True),
+            (getattr(window.mic_timer_tab, 'timed_post_worker', None), False),
             (window.admin_actions_tab.chat_reader_worker, True),
             (window.camera_worker, True),
             (window.worker, True),
@@ -29,6 +30,9 @@ class ShutdownCoordinator:
             event.ignore()
             return
         window.advert_blocker_tab.advert_tracker.stop()
+        post_timer = getattr(window.mic_timer_tab, 'post_timer', None)
+        if post_timer is not None:
+            post_timer.stop()
         window.camera_prompts.clear()
         window.camera_restart_pending = False
         window.auto_open_pending = False

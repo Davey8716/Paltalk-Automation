@@ -1,10 +1,11 @@
 """Mic timer tab and its worker lifecycle."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
+from paltalk_automation.mic_timer.backend.timed_post_worker import TimedPostWorker
 
 
 class MicTimerTab(QWidget):
@@ -12,6 +13,9 @@ class MicTimerTab(QWidget):
         super().__init__(parent)
         self.is_closing = is_closing or (lambda: False)
         self.mic_timer_worker = None
+        self.timed_post_worker = None
+        self.post_timer = QTimer(self)
+        self.post_timer.timeout.connect(self.post_timed_message)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(38, 10, 38, 32)
         layout.setSpacing(5)
@@ -54,6 +58,34 @@ class MicTimerTab(QWidget):
             columns.addLayout(column)
         room_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout.addWidget(room_section)
+        layout.addSpacing(12)
+        post_title = QLabel('Timed chat posting')
+        post_title.setObjectName('micTimeActionsTitle')
+        layout.addWidget(post_title)
+        post_controls = QHBoxLayout()
+        post_controls.addWidget(QLabel('Chat message:'))
+        self.post_message = QLineEdit()
+        self.post_message.setPlaceholderText('Message to post at each interval')
+        post_controls.addWidget(self.post_message, 1)
+        post_controls.addWidget(QLabel('Post timer:'))
+        self.post_interval = QComboBox()
+        for seconds in (30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 3600):
+            label = f'{seconds} seconds' if seconds < 60 else f'{seconds // 60} minute' + ('s' if seconds != 60 else '')
+            self.post_interval.addItem(label, seconds)
+        post_controls.addWidget(self.post_interval)
+        self.post_start = QPushButton('Start posting')
+        self.post_stop = QPushButton('Stop posting')
+        self.post_stop.setEnabled(False)
+        post_controls.addWidget(self.post_start)
+        post_controls.addWidget(self.post_stop)
+        layout.addLayout(post_controls)
+        self.post_status = QLabel('Start posting to begin the countdown.')
+        self.post_status.setWordWrap(True)
+        layout.addWidget(self.post_status)
+        layout.addSpacing(12)
+        subtitle = QLabel('Mic time actions')
+        subtitle.setObjectName('micTimeActionsTitle')
+        layout.addWidget(subtitle)
         announcement = QHBoxLayout()
         announcement.addWidget(QLabel('Chat message:'))
         self.mic_message = QLineEdit()
@@ -75,6 +107,51 @@ class MicTimerTab(QWidget):
         self.mic_message.textChanged.connect(self.update_announcement)
         self.mic_time.currentIndexChanged.connect(self.update_announcement)
         self.mic_restrict.toggled.connect(self.update_announcement)
+        self.post_start.clicked.connect(self.start_timed_posting)
+        self.post_stop.clicked.connect(self.stop_timed_posting)
+        self.post_interval.currentIndexChanged.connect(self.reset_post_interval)
+
+    def start_timed_posting(self):
+        if not self.post_message.text().strip():
+            self.post_status.setText('Enter a message before starting.')
+            return
+        self.post_timer.start(self.post_interval.currentData() * 1000)
+        self.post_start.setEnabled(False)
+        self.post_stop.setEnabled(True)
+        self.post_status.setText('Waiting for the first interval.')
+
+    def stop_timed_posting(self):
+        self.post_timer.stop()
+        self.post_start.setEnabled(not self.is_closing())
+        self.post_stop.setEnabled(False)
+        self.post_status.setText('Timed posting stopped.')
+
+    def reset_post_interval(self, *_):
+        if self.post_timer.isActive():
+            self.post_timer.start(self.post_interval.currentData() * 1000)
+            self.post_status.setText('Interval changed; countdown restarted.')
+
+    def post_timed_message(self):
+        if self.timed_post_worker is not None:
+            self.post_status.setText('Previous post is still in progress; skipping this interval.')
+            return
+        message = self.post_message.text().strip()
+        if not message:
+            self.post_status.setText('Enter a message; this interval was skipped.')
+            return
+        self.timed_post_worker = TimedPostWorker(message)
+        self.timed_post_worker.result.connect(self.timed_post_result)
+        self.timed_post_worker.finished.connect(self.timed_post_finished)
+        self.timed_post_worker.start()
+
+    def timed_post_result(self, message):
+        if self.post_timer.isActive():
+            self.post_status.setText(message)
+        else:
+            self.post_status.setText(f'Timed posting stopped. {message}')
+
+    def timed_post_finished(self):
+        self.timed_post_worker = None
 
     def update_announcement(self, *_):
         if self.mic_timer_worker:

@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup, QIcon
-from PySide6.QtWidgets import QMenu, QStyle, QSystemTrayIcon
+from PySide6.QtWidgets import QLabel, QMenu, QStyle, QSystemTrayIcon, QWidgetAction
 from paltalk_automation.status.automation import PRESENCE_STATES
 
 
@@ -19,8 +20,18 @@ class TrayUi:
         self.tray_icon = QSystemTrayIcon(icon, self)
         self.tray_icon.setToolTip("Paltalk Automation")
         menu = QMenu(self)
+        def add_heading(text):
+            heading = QLabel(text)
+            heading.setObjectName('traySectionHeading')
+            heading.setStyleSheet('QLabel { background: #2a3140; color: #aebbd0; font-weight: 700; padding: 7px 12px 3px 12px; }')
+            heading.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            action = QWidgetAction(menu)
+            action.setDefaultWidget(heading)
+            action.setEnabled(False)
+            menu.addAction(action)
+
         menu.addAction("Open Paltalk Automation", self.restore_from_tray)
-        menu.addSeparator()
+        add_heading('Presence')
         presence_group = QActionGroup(menu)
         presence_group.setExclusive(True)
         presence_actions = {}
@@ -31,6 +42,7 @@ class TrayUi:
             presence_actions[state] = action
             action.triggered.connect(lambda checked, value=state: self.status_tab.update_presence(value, from_tray=True))
 
+        add_heading('User controls')
         clear_status_action = menu.addAction('Clear status')
         clear_status_action.triggered.connect(lambda: self.status_tab.clear_status(from_tray=True))
         self.status_tab.busy_changed.connect(
@@ -52,7 +64,7 @@ class TrayUi:
         self.status_tab.tray_error.connect(lambda message: self.tray_icon.showMessage(
             'Paltalk controls', message, QSystemTrayIcon.MessageIcon.Warning))
         sync_presence(self.status_tab.current_presence)
-        menu.addSeparator()
+        add_heading('Automation')
         room_action = menu.addAction("Open rooms")
         room_action.triggered.connect(self.start_button.click)
         def update_room_action():
@@ -101,6 +113,7 @@ class TrayUi:
             if name == 'timed posting':
                 self.mic_timer_tab.post_message.textChanged.connect(lambda _text, sync=sync_timer_action: sync())
             sync_timer_action()
+        add_heading('Settings')
         startup_action = menu.addAction('Start with Windows')
         startup_action.setCheckable(True)
         def sync_startup_action():

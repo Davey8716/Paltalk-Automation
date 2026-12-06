@@ -115,6 +115,7 @@ class MicTimerTab(QWidget):
         self.post_interval.currentIndexChanged.connect(self.reset_post_interval)
         self.post_interval.currentIndexChanged.connect(self.save_timer_settings)
         self.mic_time.currentIndexChanged.connect(self.save_timer_settings)
+        self.mic_restrict.toggled.connect(self.save_timer_settings)
         self.post_message.textChanged.connect(self.update_post_start_enabled)
 
     def update_post_start_enabled(self, *_):
@@ -130,12 +131,15 @@ class MicTimerTab(QWidget):
                     index = combo.findData(value)
                     if index >= 0:
                         combo.setCurrentIndex(index)
+            if type(state.get('mic_restrict')) is bool:
+                self.mic_restrict.setChecked(state['mic_restrict'])
         except (OSError, ValueError, TypeError) as exc:
             self.mic_timer_status.setText(f'Could not load timer settings: {exc}')
 
     def save_timer_settings(self, *_):
         try:
-            settings.save_timer_state(self.mic_time.currentData(), self.post_interval.currentData())
+            settings.save_timer_state(self.mic_time.currentData(), self.post_interval.currentData(),
+                                      self.mic_restrict.isChecked())
         except (OSError, ValueError, TypeError) as exc:
             self.mic_timer_status.setText(f'Could not save timer settings: {exc}')
 

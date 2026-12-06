@@ -1,4 +1,4 @@
-"""Admin Actions tab and chat reader lifecycle."""
+"""Auto Moderation tab and chat reader lifecycle."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
@@ -60,6 +60,8 @@ class AdminActionsTab(QWidget):
         self.admin_chat_stop = QPushButton('Stop reading chat')
         self.admin_chat_stop.setEnabled(False)
         clear = QPushButton('Clear log')
+        clear.setEnabled(False)
+        self.admin_chat_log.textChanged.connect(lambda: clear.setEnabled(not self.admin_chat_log.document().isEmpty()))
         for button in (self.admin_chat_start, self.admin_chat_stop, clear):
             chat_controls.addWidget(button)
         chat_controls.addStretch()
@@ -82,6 +84,8 @@ class AdminActionsTab(QWidget):
         self.admin_match_log.document().setMaximumBlockCount(2000)
         review_layout.addWidget(self.admin_match_log)
         clear_matches = QPushButton('Clear matches')
+        clear_matches.setEnabled(False)
+        self.admin_match_log.textChanged.connect(lambda: clear_matches.setEnabled(not self.admin_match_log.document().isEmpty()))
         clear_matches.setFixedSize(150,35)
         for button in (self.admin_chat_start, self.admin_chat_stop, clear):
             button.setFixedSize(180, 35)
@@ -93,7 +97,7 @@ class AdminActionsTab(QWidget):
                 item = self.admin_phrases.item(self.admin_phrases.count() - 1)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
         except (OSError, ValueError, TypeError) as exc:
-            QMessageBox.warning(self, 'Admin actions', f'Could not load banned phrases: {exc}')
+            QMessageBox.warning(self, 'Auto Moderation', f'Could not load banned phrases: {exc}')
         add.clicked.connect(self.add_admin_phrase)
         self.admin_phrase_entry.returnPressed.connect(self.add_admin_phrase)
         edit.clicked.connect(self.edit_admin_phrase)
@@ -110,7 +114,7 @@ class AdminActionsTab(QWidget):
         try:
             phrases = settings.load_admin_phrases()
         except (OSError, ValueError, TypeError) as exc:
-            QMessageBox.warning(self, 'Admin actions', f'Could not load banned phrases: {exc}')
+            QMessageBox.warning(self, 'Auto Moderation', f'Could not load banned phrases: {exc}')
             return
         self.chat_reader_worker = ChatReaderWorker(phrases)
         self.chat_reader_worker.message.connect(self.admin_chat_log.appendPlainText)
@@ -138,7 +142,7 @@ class AdminActionsTab(QWidget):
             return
         if phrase.casefold() in {self.admin_phrases.item(i).text().strip().casefold()
                                 for i in range(self.admin_phrases.count())}:
-            QMessageBox.warning(self, 'Admin actions', 'That phrase is already in the list.')
+            QMessageBox.warning(self, 'Auto Moderation', 'That phrase is already in the list.')
             return
         self.admin_phrases.addItem(phrase)
         item = self.admin_phrases.item(self.admin_phrases.count() - 1)
@@ -162,12 +166,12 @@ class AdminActionsTab(QWidget):
     def save_admin_phrases(self):
         phrases = [self.admin_phrases.item(i).text().strip() for i in range(self.admin_phrases.count())]
         if any(not phrase for phrase in phrases) or len({p.casefold() for p in phrases}) != len(phrases):
-            QMessageBox.warning(self, 'Admin actions', 'Phrases cannot be empty or duplicated.')
+            QMessageBox.warning(self, 'Auto Moderation', 'Phrases cannot be empty or duplicated.')
             return False
         try:
             settings.save_admin_phrases(phrases)
             return True
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, 'Admin actions', f'Could not save banned phrases: {exc}')
+            QMessageBox.warning(self, 'Auto Moderation', f'Could not save banned phrases: {exc}')
             return False
 

@@ -66,6 +66,7 @@ class MicTimerTab(QWidget):
         mic_activity_layout.addWidget(activity_title)
         controls = QHBoxLayout()
         self.mic_timer_clear = QPushButton('Clear logs')
+        self.mic_timer_clear.setEnabled(False)
         controls.addWidget(self.mic_timer_clear)
         controls.addStretch()
         mic_activity_layout.addLayout(controls)
@@ -95,6 +96,7 @@ class MicTimerTab(QWidget):
             log.document().setMaximumBlockCount(2000)
             column.addWidget(log)
             self.mic_timer_logs.append(log)
+            log.textChanged.connect(self.update_clear_logs_enabled)
             columns.addLayout(column)
         room_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         mic_activity_layout.addWidget(room_section)
@@ -248,6 +250,9 @@ class MicTimerTab(QWidget):
     def update_announcement(self, *_):
         if self.mic_timer_worker:
             self.mic_timer_worker.set_announcement(self.mic_message.text(), self.mic_time.currentData(), self.mic_restrict.isChecked())
+
+    def update_clear_logs_enabled(self):
+        self.mic_timer_clear.setEnabled(any(not log.document().isEmpty() for log in self.mic_timer_logs))
 
     def clear_mic_timer_logs(self):
         for log in self.mic_timer_logs:

@@ -209,6 +209,10 @@ class PresenceUiTests(unittest.TestCase):
             'Show Admin Console', 'Clear mic queue', 'Clear chat history', 'Close room',
         ])
         self.assertEqual(sections['Settings'], ['Start with Windows', 'Start in tray'])
+        self.assertEqual([action.text() for action in window.tray_sections['mic_timer'][1:]],
+                         ['Start mic timer', 'Start timed posting'])
+        self.assertEqual([action.text() for action in window.tray_sections['room_administration'][1:]],
+                         ['Show Admin Console', 'Clear mic queue', 'Clear chat history', 'Close room'])
         actions = {action.text(): action for action in menu.actions()}
         with patch('paltalk_automation.ui_tabs.tray_ui.RoomAdminWorker') as admin_worker:
             actions['Clear mic queue'].trigger()

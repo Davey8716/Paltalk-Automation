@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication, QLabel, QMainWindow, QTabWidget,
+    QApplication, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import settings
@@ -47,7 +47,8 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         self.setStyleSheet(APP_STYLE)
 
         tabs = QTabWidget()
-        self.create_settings_menu(tabs)
+        self.tabs = tabs
+        settings_button = self.create_settings_menu(tabs)
         self.room_opener_tab = RoomOpenerTab(self)
         self.bind_room_widgets()
         tabs.addTab(self.room_opener_tab, "Room Opener")
@@ -61,6 +62,10 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         tabs.addTab(self.mic_timer_tab, 'Mic Timer')
         self.admin_actions_tab = AdminActionsTab(is_closing=lambda: self._closing_pending)
         tabs.addTab(self.admin_actions_tab, 'Auto Moderation')
+        self.section_pages = {'room_opener': self.room_opener_tab, 'camera_opener': tabs.widget(1),
+                              'user_controls': self.advert_blocker_tab, 'mic_timer': self.mic_timer_tab,
+                              'auto_moderation': self.admin_actions_tab}
+        self.section_visibility = {key: True for key in self.section_actions}
         self.windows_startup_status_labels = []
         for page in (self.room_opener_tab, self.admin_actions_tab, self.advert_blocker_tab, self.mic_timer_tab):
             if page in (self.advert_blocker_tab, self.mic_timer_tab):
@@ -74,14 +79,34 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         self.windows_startup_status_labels.append(camera_label)
         self.update_windows_startup_status()
         self.start_with_windows.toggled.connect(lambda _: self.update_windows_startup_status())
-        self.setCentralWidget(tabs)
+        container = QWidget(self)
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        toolbar = QHBoxLayout()
+        toolbar.addStretch()
+        toolbar.addWidget(settings_button)
+        layout.addLayout(toolbar)
+        layout.addWidget(tabs)
+        self.setCentralWidget(container)
         # Measure after the inherited stylesheet has been applied to the button.
         self.start_button.setMinimumWidth(self.start_button.sizeHint().width())
         try:
             app_state = settings.load_app_state()
+            stored_visibility = app_state.get('section_visibility', {})
+            if isinstance(stored_visibility, dict):
+                for key in self.section_visibility:
+                    if isinstance(stored_visibility.get(key), bool):
+                        self.section_visibility[key] = stored_visibility[key]
+            for key, page in self.section_pages.items():
+                tabs.setTabVisible(tabs.indexOf(page), self.section_visibility[key])
+            for key, action in self.section_actions.items():
+                action.setChecked(self.section_visibility[key])
             selected_tab = app_state.get('selected_tab', 'room_opener')
-            tabs.setCurrentIndex({'room_opener': 0, 'camera_opener': 1, 'advert_blocker': 2,
-                                  'admin_actions': 4, 'timer': 3, 'status': 2}.get(selected_tab, 0))
+            selected_index = {'room_opener': 0, 'camera_opener': 1, 'advert_blocker': 2,
+                              'admin_actions': 4, 'timer': 3, 'status': 2}.get(selected_tab, 0)
+            if tabs.isTabVisible(selected_index):
+                tabs.setCurrentIndex(selected_index)
             self.start_in_tray.setChecked(bool(app_state.get('start_in_tray', False)))
             self.update_tray_status(self.start_in_tray.isChecked())
             self.advert_blocker_tab.advert_toggle.setChecked(app_state.get('advert_overlay_enabled') is True)
@@ -93,13 +118,21 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
         self.start_in_tray.toggled.connect(self.save_start_in_tray)
         self.start_in_tray.toggled.connect(self.update_tray_status)
         self.advert_blocker_tab.advert_toggle.toggled.connect(self.advert_blocker_tab.set_advert_overlay_enabled)
-        self.advert_blocker_tab.set_advert_overlay_enabled(self.advert_blocker_tab.advert_toggle.isChecked(), save=False)
+        if not self.section_visibility['user_controls']:
+            self.advert_blocker_tab.advert_toggle.blockSignals(True)
+            self.advert_blocker_tab.advert_toggle.setChecked(False)
+            self.advert_blocker_tab.advert_toggle.blockSignals(False)
+        self.advert_blocker_tab.set_advert_overlay_enabled(
+            self.advert_blocker_tab.advert_toggle.isChecked() and self.section_visibility['user_controls'], save=False)
         QApplication.instance().aboutToQuit.connect(self.advert_blocker_tab.advert_tracker.stop)
 
         self.setup_room_controls()
         self.paltalk_startup.start()
         self.start_room_timers()
         self.setup_tray()
+        for key, action in self.section_actions.items():
+            action.toggled.connect(lambda visible, name=key: self.set_section_visible(name, visible))
+            self.apply_tray_section_visibility(key)
 
 
 
@@ -110,7 +143,44 @@ class MainWindow(CameraOpenerUi, RoomOpenerUi, SettingsMenuUi, TrayUi, QMainWind
     def closeEvent(self, event):
         self.shutdown_coordinator.close_event(event)
 
+    def apply_tray_section_visibility(self, key):
+        for action in getattr(self, 'tray_sections', {}).get(key, ()):
+            action.setVisible(self.section_visibility[key])
+
+    def set_section_visible(self, key, visible):
+        self.section_visibility[key] = visible
+        page = self.section_pages.get(key)
+        if not visible:
+            if key == 'room_opener':
+                self.auto_open_pending = False
+                self.auto_open_attempts_remaining = 0
+                self.auto_open_handled_for_session = True
+                if self.worker:
+                    self.stop()
+            elif key == 'camera_opener':
+                self.camera_auto_handled = True
+                self.stop_cameras()
+            elif key == 'user_controls':
+                self.advert_blocker_tab.advert_toggle.blockSignals(True)
+                self.advert_blocker_tab.advert_toggle.setChecked(False)
+                self.advert_blocker_tab.advert_toggle.blockSignals(False)
+                self.advert_blocker_tab.set_advert_overlay_enabled(False, save=False)
+            elif key == 'mic_timer':
+                self.mic_timer_tab.stop_mic_timer()
+                self.mic_timer_tab.stop_timed_posting()
+            elif key == 'auto_moderation':
+                self.admin_actions_tab.stop_chat_reader()
+        if page is not None:
+            self.tabs.setTabVisible(self.tabs.indexOf(page), visible)
+        self.apply_tray_section_visibility(key)
+        try:
+            settings.save_app_state(section_visibility=self.section_visibility)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            self.log.appendPlainText(f'Could not save app state: {exc}')
+
     def save_selected_tab(self, index):
+        if index < 0:
+            return
         try:
             settings.save_app_state({0: 'room_opener', 1: 'camera_opener', 2: 'advert_blocker', 3: 'timer', 4: 'admin_actions'}.get(index, 'room_opener'))
         except OSError as exc:

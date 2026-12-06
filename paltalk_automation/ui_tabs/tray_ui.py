@@ -268,6 +268,16 @@ class TrayUi:
                 action.setProperty('keepTrayOpen', True)
         menu.addSeparator()
         menu.addAction("Quit", self.quit_application)
+        section_keys = {'Room Opener': 'room_opener', 'Camera Opener': 'camera_opener',
+                        'User Controls': 'user_controls', 'Mic Timer': 'mic_timer',
+                        'Room administration': 'room_administration'}
+        self.tray_sections = {}
+        current = None
+        for action in menu.actions():
+            if isinstance(action, QWidgetAction):
+                current = section_keys.get(action.defaultWidget().text())
+            if current:
+                self.tray_sections.setdefault(current, []).append(action)
         self.tray_icon.activated.connect(self.tray_activated)
         self.tray_icon.show()
 

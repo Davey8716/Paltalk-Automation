@@ -34,6 +34,8 @@ The **User Controls** tab contains the presence and status message controls, a s
 
 The selected tab is restored on startup and stored in `%LOCALAPPDATA%\Paltalk_Automation\app_state.json`.
 
+Use the checkboxes in the top-right settings menu to show or hide tabs and their tray sections. Room administration has its own checkbox. Hiding a section stops its active work and pauses its automatic startup while hidden; saved feature settings are retained. Showing it again does not restart stopped work immediately.
+
 ## Use
 
 Closing the window keeps the app running in the Windows notification area, including any active monitoring. Click the tray icon or choose **Open Paltalk Automation** from its menu to restore the window. Choose **Quit** from the tray menu to stop background work and exit. If the system tray is unavailable, closing the window exits normally.

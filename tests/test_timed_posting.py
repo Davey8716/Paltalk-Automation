@@ -54,6 +54,15 @@ class TimedPostingTests(unittest.TestCase):
         self.assertIsNone(self.tab.timed_post_worker)
         self.assertIn('skipped', self.tab.post_status.text())
 
+    def test_stop_keeps_focus_in_posting_controls(self):
+        self.tab.show()
+        self.tab.post_message.setText('Hello room')
+        self.tab.start_timed_posting()
+        self.tab.post_stop.setFocus()
+        self.app.processEvents()
+        self.tab.stop_timed_posting()
+        self.assertTrue(self.tab.post_start.hasFocus())
+
 
 if __name__ == '__main__':
     unittest.main()

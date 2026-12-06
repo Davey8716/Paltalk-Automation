@@ -123,6 +123,8 @@ class MicTimerTab(QWidget):
     def stop_timed_posting(self):
         self.post_timer.stop()
         self.post_start.setEnabled(not self.is_closing())
+        if self.post_stop.hasFocus():
+            self.post_start.setFocus()
         self.post_stop.setEnabled(False)
         self.post_status.setText('Timed posting stopped.')
 

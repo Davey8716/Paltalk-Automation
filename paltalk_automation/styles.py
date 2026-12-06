@@ -18,7 +18,7 @@ APP_STYLE = """
     QMenu { background: #2a3140; color: white; border: 1px solid #4b5568; }
     QMenu::item { padding: 8px 28px; }
     QMenu::item:selected { background: #075b8c; }
-    QLabel, QPushButton, QLineEdit, QDoubleSpinBox, QPlainTextEdit {
+    QLabel, QPushButton, QLineEdit, QDoubleSpinBox, QPlainTextEdit, QCheckBox {
         color: white; font-weight: 700;
     }
     QLabel[roomAvailable="false"], QLineEdit[roomAvailable="false"] {

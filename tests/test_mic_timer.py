@@ -180,9 +180,19 @@ class MicTimerRoutingTests(unittest.TestCase):
         tab.mic_time.setCurrentIndex(1)
         self.assertTrue(tab.mic_message.isEnabled())
         self.assertTrue(tab.mic_time.isEnabled())
-        tab.mic_timer_worker.set_announcement.assert_called_with('Please finish up', 60)
+        tab.mic_timer_worker.set_announcement.assert_called_with('Please finish up', 60, False)
         tab.mic_timer_worker = None
         tab.close()
+
+    def test_optional_restriction_fires_once_per_speaker_without_chat_message(self):
+        worker = MicTimerWorker('', 10, True)
+        worker.restrict_speaker = MagicMock()
+        for now in (0, 5, 10, 20):
+            worker.handle_scan({'room': [1], 'speaker': 'Alice'}, now)
+        worker.restrict_speaker.assert_called_once_with((1,), 'Alice')
+        worker.handle_scan({'room': [1], 'speaker': 'Bob'}, 21)
+        worker.handle_scan({'room': [1], 'speaker': 'Bob'}, 32)
+        self.assertEqual(worker.restrict_speaker.call_count, 2)
 
     def test_failed_announcement_is_logged_and_not_retried(self):
         worker = MicTimerWorker('Time is up', 5)

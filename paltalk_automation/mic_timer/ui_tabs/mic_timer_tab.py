@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from paltalk_automation.mic_timer.backend.mic_timer_worker import MicTimerWorker
 
@@ -66,16 +66,19 @@ class MicTimerTab(QWidget):
             self.mic_time.addItem(label, seconds)
         announcement.addWidget(self.mic_time)
         layout.addLayout(announcement)
+        self.mic_restrict = QCheckBox('Restrict the speaker at the mic time limit, then remove the restriction after 5 seconds')
+        layout.addWidget(self.mic_restrict)
         layout.addStretch(1)
         self.mic_timer_start.clicked.connect(self.start_mic_timer)
         self.mic_timer_stop.clicked.connect(self.stop_mic_timer)
         self.mic_timer_clear.clicked.connect(self.clear_mic_timer_logs)
         self.mic_message.textChanged.connect(self.update_announcement)
         self.mic_time.currentIndexChanged.connect(self.update_announcement)
+        self.mic_restrict.toggled.connect(self.update_announcement)
 
     def update_announcement(self, *_):
         if self.mic_timer_worker:
-            self.mic_timer_worker.set_announcement(self.mic_message.text(), self.mic_time.currentData())
+            self.mic_timer_worker.set_announcement(self.mic_message.text(), self.mic_time.currentData(), self.mic_restrict.isChecked())
 
     def clear_mic_timer_logs(self):
         for log in self.mic_timer_logs:
@@ -104,7 +107,7 @@ class MicTimerTab(QWidget):
     def start_mic_timer(self):
         if self.mic_timer_worker:
             return
-        self.mic_timer_worker = MicTimerWorker(self.mic_message.text().strip(), self.mic_time.currentData())
+        self.mic_timer_worker = MicTimerWorker(self.mic_message.text().strip(), self.mic_time.currentData(), self.mic_restrict.isChecked())
         self.mic_timer_rooms.clear()
         for log in self.mic_timer_logs:
             log.appendPlainText('New timer session')

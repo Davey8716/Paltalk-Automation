@@ -13,17 +13,19 @@ class MicTimerWorker(QThread):
     message = Signal(str)
     room_message = Signal(object, str)
 
-    def __init__(self, chat_message='', threshold=None):
+    def __init__(self, chat_message='', threshold=None, restrict=False):
         super().__init__()
         self.tracker = MicTimeTracker()
         self._settings_lock = Lock()
         self.chat_message = chat_message
         self.threshold = threshold
+        self.restrict = restrict
 
-    def set_announcement(self, message, threshold):
+    def set_announcement(self, message, threshold, restrict=False):
         with self._settings_lock:
             self.chat_message = message.strip()
             self.threshold = threshold
+            self.restrict = restrict
 
     def handle_scan(self, data, now):
         if 'error' in data:
@@ -39,7 +41,7 @@ class MicTimerWorker(QThread):
             self.room_message.emit(target, message)
         state = self.tracker.rooms[room]
         with self._settings_lock:
-            chat_message, threshold = self.chat_message, self.threshold
+            chat_message, threshold, restrict = self.chat_message, self.threshold, self.restrict
         if (chat_message and threshold and state['name']
                 and self.tracker.last_sample is not None
                 and self.tracker.candidate == speaker.casefold()
@@ -52,6 +54,17 @@ class MicTimerWorker(QThread):
             except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 self.room_message.emit(room, f'Mic timer: could not post chat message: {exc}')
                 self.message.emit(f'Mic timer: could not post chat message: {exc}')
+        if (restrict and threshold and state['name'] and self.tracker.last_sample is not None
+                and self.tracker.candidate == speaker.casefold()
+                and state['name'].casefold() == speaker.casefold()
+                and state['elapsed'] >= threshold and not state.get('restriction_attempted')):
+            state['restriction_attempted'] = True
+            try:
+                self.restrict_speaker(room, state['name'])
+                self.room_message.emit(room, f'Mic timer: restricted and released {state["name"]}.')
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                self.room_message.emit(room, f'Mic timer: restriction failed: {exc}')
+                self.message.emit(f'Mic timer: restriction failed: {exc}')
                 return
         if previous_room is not None and previous_room != room and not messages:
             status = 'Room changed; waiting to confirm the speaker in the newly visible room.'
@@ -73,6 +86,19 @@ class MicTimerWorker(QThread):
             raise RuntimeError('Paltalk chat helper did not respond.') from exc
         if not data.get('sent'):
             raise RuntimeError(data.get('error', 'Paltalk chat helper failed.'))
+
+    def restrict_speaker(self, room, speaker):
+        result = subprocess.run(
+            helper_command('mic_timer', 'restrict'), cwd=str(PROJECT_ROOT),
+            input=json.dumps({'room': room, 'speaker': speaker}).encode('utf-8'),
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            data = json.loads(result.stdout.decode('utf-8'))
+        except (ValueError, UnicodeError) as exc:
+            raise RuntimeError('Restriction helper did not respond; check the user restriction manually.') from exc
+        if not data.get('restricted_and_released'):
+            raise RuntimeError(data.get('error', 'Restriction helper failed; check the user restriction manually.'))
 
     def report_scan_error(self, error):
         self.tracker.pause()

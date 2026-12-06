@@ -54,6 +54,7 @@ class MicTimeTracker:
             state['name'] = name or None
             state['elapsed'] = 0.0
             state['announced'] = False
+            state['restriction_attempted'] = False
             self.last_report = None
             if name:
                 messages.append(f'Mic timer: {name} started talking.')
@@ -233,8 +234,123 @@ def send_room_message(room_id, message):
     raise RuntimeError('Paltalk did not clear the chat entry after sending; check the room.')
 
 
+def _member_list_snapshot(room_id):
+    """Find the same visible room and read the member list with screen coordinates."""
+    a = _uia()
+    pids = {p.info['pid'] for p in psutil.process_iter(['pid', 'name'])
+            if (p.info.get('name') or '').lower() == 'paltalk.exe'}
+    found = []
+    for window in a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition):
+        if window.Current.ProcessId not in pids or window.Current.ClassName != 'qtctrl::WindowContainer':
+            continue
+        for element in window.FindAll(a.TreeScope.Descendants, a.PropertyCondition(
+                a.AutomationElement.ClassNameProperty, 'ui::rooms::member_list::RoomMemberListWidget')):
+            if not element.Current.IsOffscreen:
+                found.append((window, element))
+    if len(found) != 1 or list(found[0][1].GetRuntimeId()) != list(room_id):
+        raise RuntimeError('The timed room is no longer the only visible room.')
+    window, element = found[0]
+    r, wr = element.Current.BoundingRectangle, window.Current.BoundingRectangle
+    x, top = int(r.X), max(int(wr.Y), int(r.Y) - 220)
+    image = ImageGrab.grab(bbox=(x, top, int(r.X + r.Width), int(r.Y + r.Height)), all_screens=True)
+    return a, pids, x, top, image, _ocr(image)
+
+
+def _member_row(lines, name, talking_only=False):
+    if talking_only:
+        start = next((i + 1 for i, line in enumerate(lines) if _normal(line['text']).startswith('talkingnow')), None)
+        end = next((i for i, line in enumerate(lines) if _normal(line['text']).startswith('micqueue')), None)
+        if start is None or end is None or end <= start:
+            raise RuntimeError('Could not identify the Talking Now section.')
+        lines = lines[start:end]
+    if not talking_only:
+        # Prefer the Chatting section: a user may also appear under On Cam.
+        start = next((i + 1 for i, line in enumerate(lines) if _normal(line['text']).startswith('chatting')), None)
+        if start is not None:
+            lines = lines[start:]
+    matches = []
+    for line in lines:
+        words = line.get('words', [])
+        for count in range(1, len(words) + 1):
+            if _normal(' '.join(w['text'] for w in words[:count])) == _normal(name):
+                matches.append((line, words[:count]))
+                break
+    if len(matches) != 1:
+        raise RuntimeError(f'Could not uniquely locate {name} in the visible member list.')
+    return matches[0]
+
+
+def _restriction_action(room_id, name, remove=False, inspect_only=False):
+    a, pids, x, top, image, lines = _member_list_snapshot(room_id)
+    if not remove and not inspect_only and _normal(talking_now(lines, image)) != _normal(name):
+        raise RuntimeError('The speaker changed before the restriction could be applied.')
+    line, words = _member_row(lines, name, talking_only=not remove and not inspect_only)
+    px = x + (words[0]['left'] + words[-1]['right']) // 2
+    py = top + (line['top'] + line['bottom']) // 2
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(user32.WindowFromPoint(wintypes.POINT(px, py)), ctypes.byref(pid))
+    if pid.value not in pids:
+        raise RuntimeError('The room member list is obscured.')
+    user32.SetCursorPos(px, py)
+    user32.mouse_event(8, 0, 0, 0, 0)
+    user32.mouse_event(16, 0, 0, 0, 0)
+    time.sleep(.3)
+    menus = [w for w in a.AutomationElement.RootElement.FindAll(a.TreeScope.Children, a.Condition.TrueCondition)
+             if w.Current.ProcessId in pids and w.Current.ClassName == 'QMenu' and not w.Current.IsOffscreen]
+    if len(menus) != 1:
+        raise RuntimeError('Could not identify the Paltalk user menu.')
+    rect = menus[0].Current.BoundingRectangle
+    menu_image = ImageGrab.grab(bbox=(int(rect.X), int(rect.Y), int(rect.X + rect.Width), int(rect.Y + rect.Height)), all_screens=True)
+    expected = 'removerestrictions' if remove else 'restrict'
+    # The menu's first row is close to its top edge, where Windows OCR can
+    # miss it at native size. Enlarge the whole menu and scale coordinates back.
+    enlarged = menu_image.resize((menu_image.width * 2, menu_image.height * 2), Image.Resampling.LANCZOS)
+    options = [entry for entry in _ocr(enlarged) if _normal(entry['text']) == expected]
+    if len(options) != 1:
+        user32.keybd_event(27, 0, 0, 0)
+        user32.keybd_event(27, 0, 2, 0)
+        raise RuntimeError(f'Could not find {"Remove Restrictions" if remove else "Restrict"} for {name}.')
+    if inspect_only:
+        user32.keybd_event(27, 0, 0, 0)
+        user32.keybd_event(27, 0, 2, 0)
+        return
+    option = options[0]
+    mx = int(rect.X + (option['words'][0]['left'] + option['words'][-1]['right']) / 4)
+    my = int(rect.Y + (option['top'] + option['bottom']) / 4)
+    user32.GetWindowThreadProcessId(user32.WindowFromPoint(wintypes.POINT(mx, my)), ctypes.byref(pid))
+    if pid.value not in pids:
+        raise RuntimeError('The Paltalk user menu is obscured.')
+    user32.SetCursorPos(mx, my)
+    user32.mouse_event(2, 0, 0, 0, 0)
+    user32.mouse_event(4, 0, 0, 0, 0)
+
+
+def temporarily_restrict(room_id, name):
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except (AttributeError, OSError):
+        pass
+    _restriction_action(room_id, name)
+    time.sleep(5)
+    try:
+        _restriction_action(room_id, name, remove=True)
+        time.sleep(.3)
+        _restriction_action(room_id, name, inspect_only=True)
+    except Exception as exc:
+        raise RuntimeError(f'{name} was restricted, but could not be unrestricted automatically: {exc}. Remove the restriction manually.') from exc
+
+
 def main():
     try:
+        if len(sys.argv) > 1 and sys.argv[1] == 'restrict':
+            payload = json.load(sys.stdin)
+            temporarily_restrict(payload['room'], payload['speaker'])
+            print(json.dumps({'restricted_and_released': True}))
+            return
         if len(sys.argv) > 1 and sys.argv[1] == 'send':
             payload = json.load(sys.stdin)
             send_room_message(payload['room'], payload['message'])

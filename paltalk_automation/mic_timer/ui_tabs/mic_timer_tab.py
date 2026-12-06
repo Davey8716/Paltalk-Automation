@@ -16,6 +16,8 @@ class MicTimerTab(QWidget):
         self.is_closing = is_closing or (lambda: False)
         self.mic_timer_worker = None
         self.timed_post_worker = None
+        self.selected_mic_message = ''
+        self.selected_post_message = ''
         self.post_timer = QTimer(self)
         self.post_timer.timeout.connect(self.post_timed_message)
         layout = QVBoxLayout(self)
@@ -165,8 +167,18 @@ class MicTimerTab(QWidget):
         self.mic_time.currentIndexChanged.connect(self.save_timer_settings)
         self.mic_restrict.toggled.connect(self.save_timer_settings)
         self.post_message.textChanged.connect(self.update_post_start_enabled)
-        self.mic_message.messages_changed.connect(self.save_timer_settings)
-        self.post_message.messages_changed.connect(self.save_timer_settings)
+        self.mic_message.messages_changed.connect(lambda: self.update_selected_message(self.mic_message, 'selected_mic_message'))
+        self.post_message.messages_changed.connect(lambda: self.update_selected_message(self.post_message, 'selected_post_message'))
+        self.mic_message.activated.connect(lambda _: self.update_selected_message(self.mic_message, 'selected_mic_message'))
+        self.post_message.activated.connect(lambda _: self.update_selected_message(self.post_message, 'selected_post_message'))
+        self.update_post_start_enabled()
+
+    def update_selected_message(self, dropdown, attribute):
+        messages = dropdown.messages()
+        current = dropdown.text()
+        previous = getattr(self, attribute)
+        setattr(self, attribute, current if current in messages else previous if previous in messages else '')
+        self.save_timer_settings()
 
     def update_post_start_enabled(self, *_):
         self.post_start.setEnabled(bool(self.post_message.text().strip()) and
@@ -183,13 +195,18 @@ class MicTimerTab(QWidget):
                         combo.setCurrentIndex(index)
             if type(state.get('mic_restrict')) is bool:
                 self.mic_restrict.setChecked(state['mic_restrict'])
-            for dropdown, key in ((self.mic_message, 'mic_messages'), (self.post_message, 'post_messages')):
+            for dropdown, key, selected_key in ((self.mic_message, 'mic_messages', 'selected_mic_message'),
+                                                 (self.post_message, 'post_messages', 'selected_post_message')):
                 messages = state.get(key, [])
                 if isinstance(messages, list):
                     for message in messages:
                         if isinstance(message, str) and message.strip() and dropdown.findText(message) < 0:
                             dropdown.addItem(message)
-                    dropdown.setEditText('')
+                    selected = state.get(selected_key)
+                    if not isinstance(selected, str) or selected not in dropdown.messages():
+                        selected = dropdown.itemText(0) if dropdown.count() else ''
+                    dropdown.setEditText(selected)
+                    setattr(self, selected_key, selected)
         except (OSError, ValueError, TypeError) as exc:
             self.mic_timer_status.setText(f'Could not load timer settings: {exc}')
 
@@ -197,7 +214,8 @@ class MicTimerTab(QWidget):
         try:
             settings.save_timer_state(self.mic_time.currentData(), self.post_interval.currentData(),
                                       self.mic_restrict.isChecked(), self.mic_message.messages(),
-                                      self.post_message.messages())
+                                      self.post_message.messages(), self.selected_mic_message,
+                                      self.selected_post_message)
         except (OSError, ValueError, TypeError) as exc:
             self.mic_timer_status.setText(f'Could not save timer settings: {exc}')
 

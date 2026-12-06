@@ -135,6 +135,28 @@ class TimedPostingTests(unittest.TestCase):
         other.close()
         again.close()
 
+    def test_last_selected_messages_are_restored_independently(self):
+        for dropdown, entries in ((self.tab.mic_message, ['Mic one', 'Mic two']),
+                                  (self.tab.post_message, ['Post one', 'Post two'])):
+            for message in entries:
+                dropdown.setText(message)
+                dropdown.save_current_message()
+            dropdown.setCurrentIndex(0)
+            dropdown.activated.emit(0)
+        other = MicTimerTab()
+        self.assertEqual(other.mic_message.text(), 'Mic one')
+        self.assertEqual(other.post_message.text(), 'Post one')
+        self.assertTrue(other.post_start.isEnabled())
+        self.assertFalse(other.post_timer.isActive())
+        other.close()
+
+    def test_old_state_uses_first_available_message(self):
+        settings.TIMER_STATE_PATH.write_text(json.dumps({'mic_messages': ['Mic'], 'post_messages': ['Post']}), encoding='utf-8')
+        tab = MicTimerTab()
+        self.assertEqual(tab.mic_message.text(), 'Mic')
+        self.assertEqual(tab.post_message.text(), 'Post')
+        tab.close()
+
     def test_message_buttons_ignore_empty_and_unsaved_text(self):
         self.assertFalse(self.tab.mic_message_save.isEnabled())
         self.assertFalse(self.tab.post_message_save.isEnabled())
